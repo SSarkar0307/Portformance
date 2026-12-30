@@ -52,8 +52,13 @@ HelperProcess::~HelperProcess() { stop(); }
 void HelperProcess::stop() {
     if (input_ >= 0) close(input_);
     input_ = -1;
-    if (pid_ != 0) waitpid(static_cast<pid_t>(pid_), nullptr, 0);
-    pid_ = 0;
+    if (pid_ != 0 && !reaped_) waitpid(static_cast<pid_t>(pid_), nullptr, 0);
+    reaped_ = true;
+}
+
+bool HelperProcess::is_running() {
+    if (!reaped_) reaped_ = waitpid(static_cast<pid_t>(pid_), nullptr, WNOHANG) != 0;
+    return !reaped_;
 }
 
 }  // namespace portformance::testing

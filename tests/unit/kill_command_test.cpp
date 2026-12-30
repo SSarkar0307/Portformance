@@ -3,6 +3,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include "action_input.hpp"
 #include "cli/app.hpp"
 #include "cli/exit_code.hpp"
 #include "fake_platform.hpp"
@@ -10,6 +11,7 @@
 namespace portformance::cli {
 namespace {
 
+using portformance::testing::ActionInput;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -170,28 +172,8 @@ TEST_F(KillCommandTest, RefusesProtectedProcessesEvenWithEveryFlag) {
     EXPECT_THAT(platform.stops, IsEmpty());
 }
 
-// Hands the PID to another process while the user is deciding.
-class ReusingInput : public std::streambuf {
-public:
-    explicit ReusingInput(std::function<void()> action) : action_(std::move(action)) {}
-
-protected:
-    int_type underflow() override {
-        if (done_) return traits_type::eof();
-        done_ = true;
-        action_();
-        setg(text_, text_, text_ + 2);
-        return traits_type::to_int_type(text_[0]);
-    }
-
-private:
-    std::function<void()> action_;
-    bool done_ = false;
-    char text_[3] = "y\n";
-};
-
 TEST_F(KillCommandTest, CancelsWhenThePidIsReusedWhileAsking) {
-    ReusingInput buffer([this] { add(10, "postgres", 200); });
+    ActionInput buffer([this] { add(10, "postgres", 200); }, "y\n");
     std::istream input(&buffer);
     EXPECT_EQ(run({"kill", "4000"}, &platform, out, err, {&input, sleep}), kFailure);
     EXPECT_THAT(err.str(), HasSubstr("now belongs to another process"));
@@ -199,7 +181,7 @@ TEST_F(KillCommandTest, CancelsWhenThePidIsReusedWhileAsking) {
 }
 
 TEST_F(KillCommandTest, ProcessThatExitsWhileAskingLeavesThePortFree) {
-    ReusingInput buffer([this] { platform.remove_process(10); });
+    ActionInput buffer([this] { platform.remove_process(10); }, "y\n");
     std::istream input(&buffer);
     platform.sockets = std::vector<Socket>{{Protocol::Tcp, "127.0.0.1", 4000, Pids{10}}};
     EXPECT_EQ(run({"kill", "4000"}, &platform, out, err, {&input, sleep}), kSuccess);

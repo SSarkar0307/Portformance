@@ -21,6 +21,9 @@ public:
     Pid pid() const { return pid_; }
     std::uint16_t port() const { return port_; }
 
+    // False once the process has ended for any reason.
+    bool is_running();
+
     // Ends the process and waits until it is gone.
     void stop();
 
@@ -28,6 +31,8 @@ private:
     Pid pid_ = 0;
     std::uint16_t port_ = 0;
     int input_ = -1;
+    // The system may give the PID to another process after this.
+    bool reaped_ = false;
 };
 
 }  // namespace portformance::testing

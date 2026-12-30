@@ -22,3 +22,7 @@ jobs:
         run: cmake --build build --config Release --parallel
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      # Some cases need another user's process or a chosen PID.
+      - name: Integration tests as root
+        if: runner.os == 'Linux'
+        run: sudo ./build/tests/integration_tests

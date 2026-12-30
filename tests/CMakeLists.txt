@@ -22,7 +22,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     unit/linux_proc_net_test.cpp
     unit/linux_proc_pid_test.cpp)
 endif()
-target_include_directories(unit_tests PRIVATE unit)
+target_include_directories(unit_tests PRIVATE . unit)
 target_link_libraries(unit_tests PRIVATE portformance_lib GTest::gmock_main nlohmann_json::nlohmann_json)
 portformance_warnings(unit_tests)
 gtest_discover_tests(unit_tests DISCOVERY_TIMEOUT 60)
@@ -36,10 +36,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_executable(integration_tests
     integration/helper_process.cpp
     integration/inspect_test.cpp
+    integration/kill_test.cpp
     integration/stop_test.cpp)
-  add_dependencies(integration_tests port_helper)
+  target_include_directories(integration_tests PRIVATE .)
+  add_dependencies(integration_tests port_helper portformance)
   target_compile_definitions(integration_tests PRIVATE
-    PORT_HELPER_PATH="$<TARGET_FILE:port_helper>")
+    PORT_HELPER_PATH="$<TARGET_FILE:port_helper>"
+    PORTFORMANCE_PATH="$<TARGET_FILE:portformance>")
   target_link_libraries(integration_tests PRIVATE portformance_lib GTest::gmock_main)
   portformance_warnings(integration_tests)
   gtest_discover_tests(integration_tests DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 60)
