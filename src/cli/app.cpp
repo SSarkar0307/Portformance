@@ -10,11 +10,13 @@
 
 #include "cli/exit_code.hpp"
 #include "cli/inspect_command.hpp"
+#include "cli/kill_command.hpp"
 #include "cli/ports_command.hpp"
 
 namespace portformance::cli {
 
-int run(std::vector<std::string> args, Platform* platform, std::ostream& out, std::ostream& err) {
+int run(std::vector<std::string> args, Platform* platform, std::ostream& out, std::ostream& err,
+        const Terminal& terminal) {
     CLI::App app{"Shows which process is using a port, explains what it is, and stops it safely.",
                  "portformance"};
     app.set_version_flag("--version", "portformance " PORTFORMANCE_VERSION);
@@ -42,6 +44,16 @@ int run(std::vector<std::string> args, Platform* platform, std::ostream& out, st
     target->require_option(1);
     inspect->add_flag("--json", json, "Print JSON");
 
+    KillOptions kill_options;
+    auto* kill = app.add_subcommand("kill", "Stop the process using a port");
+    auto* kill_target = kill->add_option_group("Target", "Give a port or a process ID");
+    kill_target->add_option("port", kill_options.port, "The port to free")
+        ->check(CLI::Range(1, 65535));
+    kill_target->add_option("--pid", kill_options.pid, "A process ID instead of a port");
+    kill_target->require_option(1);
+    kill->add_flag("--force", kill_options.force, "End the process at once, without asking it to exit");
+    kill->add_flag("--yes", kill_options.yes, "Skip the confirmation");
+
     try {
         // CLI11 takes its arguments in reverse order.
         std::reverse(args.begin(), args.end());
@@ -59,6 +71,7 @@ int run(std::vector<std::string> args, Platform* platform, std::ostream& out, st
         err << "portformance: this operating system is not supported yet\n";
         return kFailure;
     }
+    if (kill->parsed()) return run_kill(*platform, kill_options, terminal, out, err);
     if (inspect->parsed()) {
         return target_port ? run_inspect_port(*platform, *target_port, json, out, err)
                            : run_inspect_pid(*platform, *target_pid, json, out, err);

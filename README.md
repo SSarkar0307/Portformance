@@ -3,7 +3,7 @@
 A local terminal tool that shows which process is using a port, explains what
 that process is, and stops it safely, on Windows, Linux and macOS.
 
-**Status:** in development. `ports` and `inspect` work on Linux. Windows and
+**Status:** in development. `ports`, `inspect` and `kill` work on Linux. Windows and
 macOS build, but their commands are not available yet.
 
 ## List ports
@@ -29,8 +29,33 @@ portformance inspect 4000 --json
 Shows the name, PID, executable, command line, parent process, working
 directory, start time and ports. A field that cannot be read says why.
 
-Exit codes: 0 success, 1 failure, 2 wrong usage, 3 nothing on that port, 4
-permission denied.
+## Stop a process
+
+```sh
+portformance kill 4000           # shows the process, then asks before stopping it
+portformance kill --pid 9132
+portformance kill 4000 --yes     # for scripts: no questions
+portformance kill 4000 --force   # end it at once, without asking it to exit
+```
+
+The process is asked to exit and has 5 seconds to do so. If it is still running,
+you are asked again before it is forced to stop. Scripts need `--force --yes`
+for a forced stop. When several processes share the port, you choose one, and a
+script has to name it with `--pid`.
+
+Portformance refuses to stop itself and core system processes, and cancels if
+the PID was taken over by another process in the meantime. Afterwards it checks
+the port again. `kill` succeeds only when the port is free.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success |
+| 1 | Failure, or you cancelled |
+| 2 | Wrong usage, or `kill` could not ask for confirmation |
+| 3 | Nothing is using that port |
+| 4 | Permission denied |
 
 ## Build
 

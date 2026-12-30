@@ -50,8 +50,10 @@ endfunction()
 # Everything except main() lives in a library so the tests can link to it.
 add_library(portformance_lib STATIC
   src/cli/app.cpp
+  src/cli/details.cpp
   src/cli/inspect_command.cpp
   src/cli/json.cpp
+  src/cli/kill_command.cpp
   src/cli/ports_command.cpp
   src/cli/text.cpp
   src/core/ports.cpp

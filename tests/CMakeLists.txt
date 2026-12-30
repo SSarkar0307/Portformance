@@ -12,6 +12,7 @@ include(GoogleTest)
 add_executable(unit_tests
   unit/app_test.cpp
   unit/inspect_command_test.cpp
+  unit/kill_command_test.cpp
   unit/ports_command_test.cpp
   unit/ports_test.cpp
   unit/processes_test.cpp
