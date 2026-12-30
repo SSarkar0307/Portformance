@@ -18,6 +18,7 @@ if(MINGW)
   add_link_options(-static)
 endif()
 
+include(cmake/MinGWCertificates.cmake)
 include(FetchContent)
 
 FetchContent_Declare(CLI11
@@ -25,7 +26,12 @@ FetchContent_Declare(CLI11
   URL_HASH SHA256=46eef3101da70852ec7af026e09d485ccee81813331c8c6052d39344443b83da
   DOWNLOAD_EXTRACT_TIMESTAMP OFF
   SYSTEM)
-FetchContent_MakeAvailable(CLI11)
+FetchContent_Declare(nlohmann_json
+  URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+  URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+  DOWNLOAD_EXTRACT_TIMESTAMP OFF
+  SYSTEM)
+FetchContent_MakeAvailable(CLI11 nlohmann_json)
 
 function(portformance_warnings target)
   if(MSVC)
@@ -44,10 +50,19 @@ endfunction()
 # Everything except main() lives in a library so the tests can link to it.
 add_library(portformance_lib STATIC
   src/cli/app.cpp
+  src/cli/ports_command.cpp
+  src/cli/text.cpp
   src/core/ports.cpp
   src/core/types.cpp)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_sources(portformance_lib PRIVATE
+    src/platform/linux/linux_platform.cpp
+    src/platform/linux/proc_net.cpp)
+else()
+  target_sources(portformance_lib PRIVATE src/platform/unsupported.cpp)
+endif()
 target_include_directories(portformance_lib PUBLIC src)
-target_link_libraries(portformance_lib PRIVATE CLI11::CLI11)
+target_link_libraries(portformance_lib PRIVATE CLI11::CLI11 nlohmann_json::nlohmann_json)
 target_compile_definitions(portformance_lib PRIVATE
   PORTFORMANCE_VERSION="${PROJECT_VERSION}")
 portformance_warnings(portformance_lib)

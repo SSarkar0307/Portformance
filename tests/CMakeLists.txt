@@ -11,8 +11,12 @@ include(GoogleTest)
 
 add_executable(unit_tests
   unit/app_test.cpp
+  unit/ports_command_test.cpp
   unit/ports_test.cpp)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_sources(unit_tests PRIVATE unit/linux_proc_net_test.cpp)
+endif()
 target_include_directories(unit_tests PRIVATE unit)
-target_link_libraries(unit_tests PRIVATE portformance_lib GTest::gmock_main)
+target_link_libraries(unit_tests PRIVATE portformance_lib GTest::gmock_main nlohmann_json::nlohmann_json)
 portformance_warnings(unit_tests)
 gtest_discover_tests(unit_tests DISCOVERY_TIMEOUT 60)

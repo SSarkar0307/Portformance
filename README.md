@@ -3,8 +3,23 @@
 A local terminal tool that shows which process is using a port, explains what
 that process is, and stops it safely, on Windows, Linux and macOS.
 
-**Status:** in development. The core is in place, and no commands are available
-yet.
+**Status:** in development. `portformance ports` works on Linux. Windows and
+macOS build, but their commands are not available yet.
+
+## List ports
+
+```sh
+portformance ports                    # every listening TCP and bound UDP port
+portformance ports --port 4000        # filter by port
+portformance ports --name node        # filter by part of the process name
+portformance ports --protocol tcp --json
+```
+
+`--pid` filters by process ID, and filters can be combined. A port whose owner
+cannot be read stays in the list, with the reason in place of the name.
+
+Exit codes: 0 success, 1 failure, 2 wrong usage, 3 nothing on that port, 4
+permission denied.
 
 ## Build
 
@@ -17,10 +32,5 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-If the download fails with a certificate error, which can happen with the CMake
-that ships with MinGW, point CMake at a certificate list. Git for Windows
-includes one:
-
-```sh
-cmake -S . -B build -DCMAKE_TLS_CAINFO="C:/Program Files/Git/mingw64/etc/ssl/certs/ca-bundle.crt"
-```
+On Windows with MinGW, also install Git for Windows. The CMake that ships with
+MinGW has no certificate list for downloads, so the build uses Git's.

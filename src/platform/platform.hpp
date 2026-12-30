@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -25,5 +26,8 @@ public:
     // carries its own problem.
     virtual Result<ProcessInfo> process_info(Pid pid) = 0;
 };
+
+// The implementation for this operating system, or null if there is none yet.
+std::unique_ptr<Platform> make_platform();
 
 }  // namespace portformance

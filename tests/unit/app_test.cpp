@@ -17,23 +17,29 @@ using ::testing::StartsWith;
 
 TEST(App, VersionPrintsNameAndNumber) {
     std::ostringstream out, err;
-    EXPECT_EQ(run({"--version"}, out, err), kSuccess);
+    EXPECT_EQ(run({"--version"}, nullptr, out, err), kSuccess);
     EXPECT_THAT(out.str(), StartsWith("portformance "));
     EXPECT_THAT(err.str(), IsEmpty());
 }
 
 TEST(App, HelpPrintsUsage) {
     std::ostringstream out, err;
-    EXPECT_EQ(run({"--help"}, out, err), kSuccess);
+    EXPECT_EQ(run({"--help"}, nullptr, out, err), kSuccess);
     EXPECT_THAT(out.str(), HasSubstr("--version"));
     EXPECT_THAT(err.str(), IsEmpty());
 }
 
 TEST(App, UnknownOptionIsWrongUsage) {
     std::ostringstream out, err;
-    EXPECT_EQ(run({"--nonsense"}, out, err), kWrongUsage);
+    EXPECT_EQ(run({"--nonsense"}, nullptr, out, err), kWrongUsage);
     EXPECT_THAT(out.str(), IsEmpty());
     EXPECT_THAT(err.str(), Not(IsEmpty()));
+}
+
+TEST(App, CommandOnAnUnsupportedSystemFails) {
+    std::ostringstream out, err;
+    EXPECT_EQ(run({"ports"}, nullptr, out, err), kFailure);
+    EXPECT_THAT(err.str(), HasSubstr("not supported"));
 }
 
 }  // namespace
