@@ -11,12 +11,33 @@ include(GoogleTest)
 
 add_executable(unit_tests
   unit/app_test.cpp
+  unit/inspect_command_test.cpp
   unit/ports_command_test.cpp
-  unit/ports_test.cpp)
+  unit/ports_test.cpp
+  unit/processes_test.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_sources(unit_tests PRIVATE unit/linux_proc_net_test.cpp)
+  target_sources(unit_tests PRIVATE
+    unit/linux_proc_net_test.cpp
+    unit/linux_proc_pid_test.cpp)
 endif()
 target_include_directories(unit_tests PRIVATE unit)
 target_link_libraries(unit_tests PRIVATE portformance_lib GTest::gmock_main nlohmann_json::nlohmann_json)
 portformance_warnings(unit_tests)
 gtest_discover_tests(unit_tests DISCOVERY_TIMEOUT 60)
+
+# These run against the real operating system, so each system joins the list
+# when it gains an implementation.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(port_helper integration/port_helper.cpp)
+  portformance_warnings(port_helper)
+
+  add_executable(integration_tests
+    integration/helper_process.cpp
+    integration/inspect_test.cpp)
+  add_dependencies(integration_tests port_helper)
+  target_compile_definitions(integration_tests PRIVATE
+    PORT_HELPER_PATH="$<TARGET_FILE:port_helper>")
+  target_link_libraries(integration_tests PRIVATE portformance_lib GTest::gmock_main)
+  portformance_warnings(integration_tests)
+  gtest_discover_tests(integration_tests DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 60)
+endif()

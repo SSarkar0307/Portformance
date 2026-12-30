@@ -50,14 +50,18 @@ endfunction()
 # Everything except main() lives in a library so the tests can link to it.
 add_library(portformance_lib STATIC
   src/cli/app.cpp
+  src/cli/inspect_command.cpp
+  src/cli/json.cpp
   src/cli/ports_command.cpp
   src/cli/text.cpp
   src/core/ports.cpp
+  src/core/processes.cpp
   src/core/types.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(portformance_lib PRIVATE
     src/platform/linux/linux_platform.cpp
-    src/platform/linux/proc_net.cpp)
+    src/platform/linux/proc_net.cpp
+    src/platform/linux/proc_pid.cpp)
 else()
   target_sources(portformance_lib PRIVATE src/platform/unsupported.cpp)
 endif()

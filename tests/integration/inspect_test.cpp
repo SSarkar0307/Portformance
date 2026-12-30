@@ -1,0 +1,155 @@
+#include <unistd.h>
+
+#include <chrono>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <sstream>
+
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+
+#include "cli/app.hpp"
+#include "cli/exit_code.hpp"
+#include "core/ports.hpp"
+#include "core/processes.hpp"
+#include "helper_process.hpp"
+
+namespace portformance {
+namespace {
+
+using testing::HelperProcess;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+
+class Integration : public ::testing::Test {
+protected:
+    std::unique_ptr<Platform> platform = make_platform();
+
+    std::vector<PortEntry> entries_on(std::uint16_t port, std::optional<Protocol> protocol = {}) {
+        PortFilter filter;
+        filter.port = port;
+        filter.protocol = protocol;
+        return list_ports(*platform, filter).value();
+    }
+
+    static PortEntry entry(Protocol protocol, std::string address, const HelperProcess& helper) {
+        return {protocol, std::move(address), helper.port(), helper.pid(),
+                std::string("port_helper")};
+    }
+};
+
+TEST_F(Integration, MatchesTheRightProcessToEachPort) {
+    const HelperProcess first({"tcp", "127.0.0.1", "0"});
+    const HelperProcess second({"tcp", "0.0.0.0", "0"});
+    const HelperProcess udp({"udp", "127.0.0.1", "0"});
+
+    EXPECT_THAT(entries_on(first.port(), Protocol::Tcp),
+                ElementsAre(entry(Protocol::Tcp, "127.0.0.1", first)));
+    EXPECT_THAT(entries_on(second.port(), Protocol::Tcp),
+                ElementsAre(entry(Protocol::Tcp, "0.0.0.0", second)));
+    EXPECT_THAT(entries_on(udp.port(), Protocol::Udp),
+                ElementsAre(entry(Protocol::Udp, "127.0.0.1", udp)));
+}
+
+TEST_F(Integration, ListsIpv6) {
+    std::optional<HelperProcess> helper;
+    try {
+        helper.emplace(std::vector<std::string>{"tcp", "::1", "0"});
+    } catch (const std::runtime_error&) {
+        GTEST_SKIP() << "IPv6 is not available here";
+    }
+    EXPECT_THAT(entries_on(helper->port(), Protocol::Tcp),
+                ElementsAre(entry(Protocol::Tcp, "::1", *helper)));
+}
+
+TEST_F(Integration, SeparatesTheSamePortAtDifferentAddresses) {
+    const HelperProcess first({"tcp", "127.0.0.1", "0"});
+    const HelperProcess second({"tcp", "127.0.0.2", std::to_string(first.port())});
+
+    EXPECT_THAT(entries_on(first.port(), Protocol::Tcp),
+                ElementsAre(entry(Protocol::Tcp, "127.0.0.1", first),
+                            entry(Protocol::Tcp, "127.0.0.2", second)));
+}
+
+TEST_F(Integration, InspectListsEveryProcessSharingAPort) {
+    const HelperProcess first({"tcp", "127.0.0.1", "0", "--reuse-port"});
+    const HelperProcess second(
+        {"tcp", "127.0.0.1", std::to_string(first.port()), "--reuse-port"});
+
+    std::vector<Pid> pids;
+    const auto inspection = inspect_port(*platform, first.port()).value();
+    for (const auto& owner : inspection.owners) {
+        EXPECT_TRUE(owner.details.ok());
+        pids.push_back(owner.pid);
+    }
+    EXPECT_THAT(pids, ::testing::UnorderedElementsAre(first.pid(), second.pid()));
+}
+
+TEST_F(Integration, InspectReadsEveryField) {
+    const auto before = std::chrono::system_clock::now();
+    const HelperProcess helper({"tcp", "127.0.0.1", "0"});
+    const auto after = std::chrono::system_clock::now();
+
+    const auto details = inspect_process(*platform, helper.pid()).value();
+    const auto& info = details.info;
+    EXPECT_EQ(info.name, Result<std::string>("port_helper"));
+    EXPECT_EQ(info.executable,
+              Result<std::string>(std::filesystem::canonical(PORT_HELPER_PATH).string()));
+    EXPECT_EQ(info.command_line,
+              Result<std::string>(std::string(PORT_HELPER_PATH) + " tcp 127.0.0.1 0"));
+    EXPECT_EQ(info.parent_pid, Result<Pid>(static_cast<Pid>(getpid())));
+    EXPECT_TRUE(details.parent_name.ok());
+    EXPECT_EQ(info.working_directory,
+              Result<std::string>(std::filesystem::current_path().string()));
+    EXPECT_THAT(details.ports.value(), ElementsAre(entry(Protocol::Tcp, "127.0.0.1", helper)));
+
+    // Linux rounds the boot time to a second, so the result can be slightly off.
+    ASSERT_TRUE(info.start_time.ok());
+    EXPECT_GE(info.start_time.value().time, before - std::chrono::seconds(2));
+    EXPECT_LE(info.start_time.value().time, after + std::chrono::seconds(2));
+}
+
+TEST_F(Integration, StartTimeIsStableForOneProcess) {
+    const HelperProcess helper({"tcp", "127.0.0.1", "0"});
+    const auto first = platform->process_info(helper.pid()).value().start_time;
+    const auto second = platform->process_info(helper.pid()).value().start_time;
+    ASSERT_TRUE(first.ok());
+    EXPECT_EQ(first, second);
+}
+
+TEST_F(Integration, ReportsAProcessThatHasExited) {
+    HelperProcess helper({"tcp", "127.0.0.1", "0"});
+    const Pid pid = helper.pid();
+    const auto port = helper.port();
+    helper.stop();
+
+    const auto details = inspect_process(*platform, pid);
+    ASSERT_FALSE(details.ok());
+    EXPECT_EQ(details.problem(), Problem::ProcessExited);
+    EXPECT_TRUE(entries_on(port, Protocol::Tcp).empty());
+}
+
+TEST_F(Integration, KeepsAPortWhoseOwnerCannotBeRead) {
+    if (geteuid() == 0) GTEST_SKIP() << "root can read every process";
+    const HelperProcess helper({"tcp", "127.0.0.1", "0", "--private"});
+
+    EXPECT_THAT(entries_on(helper.port(), Protocol::Tcp),
+                ElementsAre(PortEntry{Protocol::Tcp, "127.0.0.1", helper.port(),
+                                      Problem::PermissionDenied, Problem::PermissionDenied}));
+
+    std::ostringstream out, err;
+    EXPECT_EQ(cli::run({"inspect", std::to_string(helper.port())}, platform.get(), out, err),
+              cli::kPermissionDenied);
+    EXPECT_THAT(err.str(), HasSubstr("higher permissions"));
+
+    // Its PID was given, so the fields that are public must still be shown.
+    const auto details = inspect_process(*platform, helper.pid()).value();
+    EXPECT_EQ(details.info.name, Result<std::string>("port_helper"));
+    EXPECT_EQ(details.info.executable, Result<std::string>(Problem::PermissionDenied));
+    EXPECT_EQ(details.info.working_directory, Result<std::string>(Problem::PermissionDenied));
+    EXPECT_FALSE(details.ports.ok());
+}
+
+}  // namespace
+}  // namespace portformance

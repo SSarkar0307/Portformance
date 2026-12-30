@@ -6,9 +6,8 @@
 #include <string>
 #include <vector>
 
-#include <nlohmann/json.hpp>
-
 #include "cli/exit_code.hpp"
+#include "cli/json.hpp"
 #include "cli/text.hpp"
 #include "core/ports.hpp"
 
@@ -40,29 +39,6 @@ void print_table(const std::vector<PortEntry>& entries, std::ostream& out) {
     }
 }
 
-void print_json(const std::vector<PortEntry>& entries, std::ostream& out) {
-    auto list = nlohmann::ordered_json::array();
-    for (const auto& entry : entries) {
-        nlohmann::ordered_json item;
-        item["protocol"] = entry.protocol == Protocol::Tcp ? "tcp" : "udp";
-        item["address"] = entry.address;
-        item["port"] = entry.port;
-        item["pid"] = nullptr;
-        item["process_name"] = nullptr;
-        // Why a value above is null.
-        item["problem"] = nullptr;
-        if (entry.pid) item["pid"] = entry.pid.value();
-        if (entry.process_name) {
-            item["process_name"] = entry.process_name.value();
-        } else {
-            item["problem"] = to_string(entry.process_name.problem());
-        }
-        list.push_back(std::move(item));
-    }
-    // A process name can be invalid UTF-8, which would otherwise throw.
-    out << list.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) << '\n';
-}
-
 }  // namespace
 
 int run_ports(Platform& platform, const PortFilter& filter, bool json, std::ostream& out,
@@ -75,7 +51,9 @@ int run_ports(Platform& platform, const PortFilter& filter, bool json, std::ostr
 
     const auto& entries = result.value();
     if (json) {
-        print_json(entries, out);
+        auto list = nlohmann::ordered_json::array();
+        for (const auto& entry : entries) list.push_back(to_json(entry));
+        print_json(list, out);
     } else if (!entries.empty()) {
         print_table(entries, out);
         const bool hidden = std::any_of(entries.begin(), entries.end(), [](const auto& entry) {

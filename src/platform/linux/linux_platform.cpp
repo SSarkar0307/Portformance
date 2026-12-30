@@ -3,6 +3,7 @@
 
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -13,6 +14,7 @@
 #include <vector>
 
 #include "platform/linux/proc_net.hpp"
+#include "platform/linux/proc_pid.hpp"
 #include "platform/platform.hpp"
 
 namespace portformance {
@@ -56,6 +58,53 @@ Result<std::string> read_file(const std::string& path) {
     // Reading fails instead of opening when the process exits in between.
     if (file.bad()) return problem_from_errno(errno);
     return content;
+}
+
+Result<std::string> read_link(const std::string& path) {
+    std::string target(256, '\0');
+    while (true) {
+        const auto length = readlink(path.c_str(), target.data(), target.size());
+        if (length < 0) return problem_from_errno(errno);
+        // A full buffer may mean that the target was cut short.
+        if (static_cast<std::size_t>(length) < target.size()) {
+            target.resize(static_cast<std::size_t>(length));
+            return target;
+        }
+        target.resize(target.size() * 2);
+    }
+}
+
+Result<linux_proc::Stat> read_stat(Pid pid) {
+    const auto content = read_file(proc_path(pid, "stat"));
+    if (!content) return content.problem();
+    const auto stat = linux_proc::parse_stat(content.value());
+    if (!stat) return Problem::Unavailable;
+    return *stat;
+}
+
+// The process is known to exist, so a missing file means that this process has
+// no such value. Kernel threads have no executable, for example.
+Result<std::string> as_field(Result<std::string> field) {
+    if (!field && field.problem() == Problem::ProcessExited) return Problem::Unavailable;
+    if (field && field.value().empty()) return Problem::Unavailable;
+    return field;
+}
+
+Result<StartTime> start_time_from_ticks(std::uint64_t ticks) {
+    const long ticks_per_second = sysconf(_SC_CLK_TCK);
+    std::ifstream file("/proc/stat");
+    std::string key;
+    while (file >> key) {
+        std::int64_t boot_seconds = 0;
+        if (key == "btime" && file >> boot_seconds && ticks_per_second > 0) {
+            const auto since_boot = std::chrono::milliseconds(
+                ticks * 1000 / static_cast<std::uint64_t>(ticks_per_second));
+            return StartTime{ticks, std::chrono::system_clock::time_point(
+                                        std::chrono::seconds(boot_seconds) + since_boot)};
+        }
+        std::getline(file, key);
+    }
+    return Problem::Unavailable;
 }
 
 // The inode in a link such as "socket:[12345]", if it is a socket.
@@ -176,8 +225,32 @@ public:
         return program.starts_with(name) ? std::string(program) : name;
     }
 
-    // Milestone 1.3 fills this in, together with the inspect command.
-    Result<ProcessInfo> process_info(Pid) override { return Problem::Unavailable; }
+    Result<ProcessInfo> process_info(Pid pid) override {
+        const auto stat = read_stat(pid);
+        if (!stat) return stat.problem();
+
+        auto command_line = read_file(proc_path(pid, "cmdline"));
+        if (command_line) {
+            command_line = linux_proc::join_command_line(command_line.value());
+        }
+        const Pid parent = stat.value().parent_pid;
+        ProcessInfo info{
+            pid,
+            as_field(process_name(pid)),
+            as_field(read_link(proc_path(pid, "exe"))),
+            as_field(std::move(command_line)),
+            parent == 0 ? Result<Pid>(Problem::Unavailable) : Result<Pid>(parent),
+            as_field(read_link(proc_path(pid, "cwd"))),
+            start_time_from_ticks(stat.value().start_ticks),
+        };
+
+        // If the PID was reused while reading, the fields describe two
+        // different processes.
+        const auto after = read_stat(pid);
+        if (!after) return after.problem();
+        if (after.value().start_ticks != stat.value().start_ticks) return Problem::ProcessExited;
+        return info;
+    }
 };
 
 }  // namespace

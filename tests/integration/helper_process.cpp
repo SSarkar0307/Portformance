@@ -1,0 +1,59 @@
+#include "helper_process.hpp"
+
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <cstdlib>
+#include <stdexcept>
+
+namespace portformance::testing {
+
+HelperProcess::HelperProcess(std::vector<std::string> args) {
+    args.insert(args.begin(), PORT_HELPER_PATH);
+    std::vector<char*> argv;
+    for (auto& arg : args) argv.push_back(arg.data());
+    argv.push_back(nullptr);
+
+    // Close-on-exec keeps one helper from holding another's input open.
+    int input[2], output[2];
+    if (pipe2(input, O_CLOEXEC) != 0) throw std::runtime_error("pipe failed");
+    if (pipe2(output, O_CLOEXEC) != 0) {
+        close(input[0]);
+        close(input[1]);
+        throw std::runtime_error("pipe failed");
+    }
+
+    const pid_t child = fork();
+    if (child == 0) {
+        dup2(input[0], STDIN_FILENO);
+        dup2(output[1], STDOUT_FILENO);
+        execv(argv[0], argv.data());
+        _exit(127);
+    }
+    close(input[0]);
+    close(output[1]);
+    input_ = input[1];
+    if (child > 0) pid_ = static_cast<Pid>(child);
+
+    std::string text;
+    char byte;
+    while (child > 0 && read(output[0], &byte, 1) == 1 && byte != '\n') text += byte;
+    close(output[0]);
+    port_ = static_cast<std::uint16_t>(std::atoi(text.c_str()));
+    if (port_ == 0) {
+        stop();
+        throw std::runtime_error("port_helper did not open its port");
+    }
+}
+
+HelperProcess::~HelperProcess() { stop(); }
+
+void HelperProcess::stop() {
+    if (input_ >= 0) close(input_);
+    input_ = -1;
+    if (pid_ != 0) waitpid(static_cast<pid_t>(pid_), nullptr, 0);
+    pid_ = 0;
+}
+
+}  // namespace portformance::testing
