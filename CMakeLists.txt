@@ -1,0 +1,62 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(portformance VERSION 0.1.0 LANGUAGES CXX)
+
+option(PORTFORMANCE_BUILD_TESTS "Build the tests" ON)
+option(PORTFORMANCE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# MinGW programs otherwise need its runtime DLLs on PATH.
+if(MINGW)
+  add_link_options(-static)
+endif()
+
+include(FetchContent)
+
+FetchContent_Declare(CLI11
+  URL https://github.com/CLIUtils/CLI11/archive/refs/tags/v2.7.2.tar.gz
+  URL_HASH SHA256=46eef3101da70852ec7af026e09d485ccee81813331c8c6052d39344443b83da
+  DOWNLOAD_EXTRACT_TIMESTAMP OFF
+  SYSTEM)
+FetchContent_MakeAvailable(CLI11)
+
+function(portformance_warnings target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8)
+    if(PORTFORMANCE_WARNINGS_AS_ERRORS)
+      target_compile_options(${target} PRIVATE /WX)
+    endif()
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+    if(PORTFORMANCE_WARNINGS_AS_ERRORS)
+      target_compile_options(${target} PRIVATE -Werror)
+    endif()
+  endif()
+endfunction()
+
+# Everything except main() lives in a library so the tests can link to it.
+add_library(portformance_lib STATIC
+  src/cli/app.cpp
+  src/core/ports.cpp
+  src/core/types.cpp)
+target_include_directories(portformance_lib PUBLIC src)
+target_link_libraries(portformance_lib PRIVATE CLI11::CLI11)
+target_compile_definitions(portformance_lib PRIVATE
+  PORTFORMANCE_VERSION="${PROJECT_VERSION}")
+portformance_warnings(portformance_lib)
+
+add_executable(portformance src/main.cpp)
+target_link_libraries(portformance PRIVATE portformance_lib)
+portformance_warnings(portformance)
+
+if(PORTFORMANCE_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
