@@ -21,6 +21,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(unit_tests PRIVATE
     unit/linux_proc_net_test.cpp
     unit/linux_proc_pid_test.cpp)
+elseif(WIN32)
+  target_sources(unit_tests PRIVATE unit/windows_platform_test.cpp)
 endif()
 target_include_directories(unit_tests PRIVATE . unit)
 target_link_libraries(unit_tests PRIVATE portformance_lib GTest::gmock_main nlohmann_json::nlohmann_json)
@@ -29,15 +31,20 @@ gtest_discover_tests(unit_tests DISCOVERY_TIMEOUT 60)
 
 # These run against the real operating system, so each system joins the list
 # when it gains an implementation.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
   add_executable(port_helper integration/port_helper.cpp)
   portformance_warnings(port_helper)
 
-  add_executable(integration_tests
-    integration/helper_process.cpp
-    integration/inspect_test.cpp
-    integration/kill_test.cpp
-    integration/stop_test.cpp)
+  add_executable(integration_tests integration/inspect_test.cpp)
+  if(WIN32)
+    target_link_libraries(port_helper PRIVATE ws2_32 advapi32)
+    target_sources(integration_tests PRIVATE integration/helper_process_windows.cpp)
+  else()
+    target_sources(integration_tests PRIVATE
+      integration/helper_process_posix.cpp
+      integration/kill_test.cpp
+      integration/stop_test.cpp)
+  endif()
   target_include_directories(integration_tests PRIVATE .)
   add_dependencies(integration_tests port_helper portformance)
   target_compile_definitions(integration_tests PRIVATE

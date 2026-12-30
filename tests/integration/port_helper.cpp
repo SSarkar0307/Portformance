@@ -4,10 +4,19 @@
 // Usage: port_helper tcp|udp ADDRESS PORT [--reuse-port] [--private]
 //                                    [--ignore-term]
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+
+#include <aclapi.h>
+#include <io.h>
+#else
 #include <arpa/inet.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
 
 #include <csignal>
 #include <cstdio>
@@ -22,26 +31,68 @@ namespace {
     std::exit(1);
 }
 
+#ifdef _WIN32
+
+using SocketHandle = SOCKET;
+constexpr SocketHandle kNoSocket = INVALID_SOCKET;
+// Windows has no SO_REUSEPORT. This option has the same effect there.
+constexpr int kReusePort = SO_REUSEADDR;
+
+void start_sockets() {
+    WSADATA data;
+    if (WSAStartup(MAKEWORD(2, 2), &data) != 0) fail("WSAStartup");
+}
+
+void make_private() {
+    // An empty access list lets nobody in.
+    ACL empty;
+    if (!InitializeAcl(&empty, sizeof empty, ACL_REVISION) ||
+        SetSecurityInfo(GetCurrentProcess(), SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION, nullptr,
+                        nullptr, &empty, nullptr) != ERROR_SUCCESS) {
+        fail("SetSecurityInfo");
+    }
+}
+
+bool read_byte(char& next) { return _read(0, &next, 1) > 0; }
+
+#else
+
+using SocketHandle = int;
+constexpr SocketHandle kNoSocket = -1;
+constexpr int kReusePort = SO_REUSEPORT;
+
+void start_sockets() {}
+
+void make_private() {
+    if (prctl(PR_SET_DUMPABLE, 0) != 0) fail("prctl");
+}
+
+bool read_byte(char& next) { return read(STDIN_FILENO, &next, 1) > 0; }
+
+#endif
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 4) return 2;
+    start_sockets();
     const bool tcp = std::string_view(argv[1]) == "tcp";
     const bool ipv6 = std::strchr(argv[2], ':') != nullptr;
     const auto port = htons(static_cast<unsigned short>(std::atoi(argv[3])));
 
-    const int fd = socket(ipv6 ? AF_INET6 : AF_INET, tcp ? SOCK_STREAM : SOCK_DGRAM, 0);
-    if (fd < 0) fail("socket");
+    const SocketHandle fd = socket(ipv6 ? AF_INET6 : AF_INET, tcp ? SOCK_STREAM : SOCK_DGRAM, 0);
+    if (fd == kNoSocket) fail("socket");
 
     for (int i = 4; i < argc; ++i) {
         const std::string_view option = argv[i];
         if (option == "--reuse-port") {
             const int on = 1;
-            if (setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &on, sizeof on) != 0) fail("setsockopt");
+            if (setsockopt(fd, SOL_SOCKET, kReusePort, reinterpret_cast<const char*>(&on),
+                           sizeof on) != 0) fail("setsockopt");
         } else if (option == "--private") {
             // Hides this process from others of the same user, like a process
             // that belongs to somebody else.
-            if (prctl(PR_SET_DUMPABLE, 0) != 0) fail("prctl");
+            make_private();
         } else if (option == "--ignore-term") {
             if (std::signal(SIGTERM, SIG_IGN) == SIG_ERR) fail("signal");
         } else {
@@ -72,8 +123,8 @@ int main(int argc, char** argv) {
     std::printf("%d\n", ntohs(reinterpret_cast<sockaddr_in&>(address).sin_port));
     std::fflush(stdout);
 
-    char byte;
-    while (read(STDIN_FILENO, &byte, 1) > 0) {
+    char next;
+    while (read_byte(next)) {
     }
     return 0;
 }

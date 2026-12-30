@@ -20,6 +20,7 @@ public:
 
     Pid pid() const { return pid_; }
     std::uint16_t port() const { return port_; }
+    const std::string& command_line() const { return command_line_; }
 
     // False once the process has ended for any reason.
     bool is_running();
@@ -30,7 +31,13 @@ public:
 private:
     Pid pid_ = 0;
     std::uint16_t port_ = 0;
+    std::string command_line_;
+#ifdef _WIN32
+    void* input_ = nullptr;
+    void* process_ = nullptr;
+#else
     int input_ = -1;
+#endif
     // The system may give the PID to another process after this.
     bool reaped_ = false;
 };

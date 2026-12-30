@@ -14,6 +14,7 @@ HelperProcess::HelperProcess(std::vector<std::string> args) {
     std::vector<char*> argv;
     for (auto& arg : args) argv.push_back(arg.data());
     argv.push_back(nullptr);
+    for (const auto& arg : args) command_line_ += (command_line_.empty() ? "" : " ") + arg;
 
     // Close-on-exec keeps one helper from holding another's input open.
     int input[2], output[2];

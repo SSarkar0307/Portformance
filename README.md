@@ -3,8 +3,9 @@
 A local terminal tool that shows which process is using a port, explains what
 that process is, and stops it safely, on Windows, Linux and macOS.
 
-**Status:** in development. `ports`, `inspect` and `kill` work on Linux. Windows and
-macOS build, but their commands are not available yet.
+**Status:** in development. `ports`, `inspect` and `kill` work on Linux. `ports`
+and `inspect` also work on Windows, where `kill` cannot stop anything yet. macOS
+builds, but its commands are not available yet.
 
 ## List ports
 

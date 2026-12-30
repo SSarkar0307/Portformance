@@ -1,4 +1,6 @@
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 #include <chrono>
 #include <filesystem>
@@ -22,6 +24,12 @@ using testing::HelperProcess;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 
+#ifdef _WIN32
+constexpr const char* kHelperName = "port_helper.exe";
+#else
+constexpr const char* kHelperName = "port_helper";
+#endif
+
 class Integration : public ::testing::Test {
 protected:
     std::unique_ptr<Platform> platform = make_platform();
@@ -35,7 +43,7 @@ protected:
 
     static PortEntry entry(Protocol protocol, std::string address, const HelperProcess& helper) {
         return {protocol, std::move(address), helper.port(), helper.pid(),
-                std::string("port_helper")};
+                std::string(kHelperName)};
     }
 };
 
@@ -93,12 +101,10 @@ TEST_F(Integration, InspectReadsEveryField) {
 
     const auto details = inspect_process(*platform, helper.pid()).value();
     const auto& info = details.info;
-    EXPECT_EQ(info.name, Result<std::string>("port_helper"));
-    EXPECT_EQ(info.executable,
-              Result<std::string>(std::filesystem::canonical(PORT_HELPER_PATH).string()));
-    EXPECT_EQ(info.command_line,
-              Result<std::string>(std::string(PORT_HELPER_PATH) + " tcp 127.0.0.1 0"));
-    EXPECT_EQ(info.parent_pid, Result<Pid>(static_cast<Pid>(getpid())));
+    EXPECT_EQ(info.name, Result<std::string>(kHelperName));
+    EXPECT_TRUE(std::filesystem::equivalent(info.executable.value(), PORT_HELPER_PATH));
+    EXPECT_EQ(info.command_line, Result<std::string>(helper.command_line()));
+    EXPECT_EQ(info.parent_pid, Result<Pid>(platform->own_pid()));
     EXPECT_TRUE(details.parent_name.ok());
     EXPECT_EQ(info.working_directory,
               Result<std::string>(std::filesystem::current_path().string()));
@@ -130,6 +136,31 @@ TEST_F(Integration, ReportsAProcessThatHasExited) {
     EXPECT_TRUE(entries_on(port, Protocol::Tcp).empty());
 }
 
+#ifdef _WIN32
+
+TEST_F(Integration, MarksTheDetailsThatCannotBeRead) {
+    const HelperProcess helper({"tcp", "127.0.0.1", "0", "--private"});
+    const auto details = inspect_process(*platform, helper.pid()).value();
+    if (details.info.executable) GTEST_SKIP() << "this user can read every process";
+
+    // Windows tells everyone who owns a port, and what every process is called.
+    EXPECT_THAT(details.ports.value(), ElementsAre(entry(Protocol::Tcp, "127.0.0.1", helper)));
+    EXPECT_EQ(details.info.name, Result<std::string>(kHelperName));
+    EXPECT_EQ(details.info.parent_pid, Result<Pid>(platform->own_pid()));
+
+    EXPECT_EQ(details.info.executable, Result<std::string>(Problem::PermissionDenied));
+    EXPECT_EQ(details.info.command_line, Result<std::string>(Problem::PermissionDenied));
+    EXPECT_EQ(details.info.working_directory, Result<std::string>(Problem::PermissionDenied));
+    EXPECT_EQ(details.info.start_time, Result<StartTime>(Problem::PermissionDenied));
+
+    std::ostringstream out, err;
+    EXPECT_EQ(cli::run({"inspect", std::to_string(helper.port())}, platform.get(), out, err),
+              cli::kSuccess);
+    EXPECT_THAT(err.str(), HasSubstr("higher permissions"));
+}
+
+#else
+
 TEST_F(Integration, KeepsAPortWhoseOwnerCannotBeRead) {
     if (geteuid() == 0) GTEST_SKIP() << "root can read every process";
     const HelperProcess helper({"tcp", "127.0.0.1", "0", "--private"});
@@ -145,11 +176,13 @@ TEST_F(Integration, KeepsAPortWhoseOwnerCannotBeRead) {
 
     // Its PID was given, so the fields that are public must still be shown.
     const auto details = inspect_process(*platform, helper.pid()).value();
-    EXPECT_EQ(details.info.name, Result<std::string>("port_helper"));
+    EXPECT_EQ(details.info.name, Result<std::string>(kHelperName));
     EXPECT_EQ(details.info.executable, Result<std::string>(Problem::PermissionDenied));
     EXPECT_EQ(details.info.working_directory, Result<std::string>(Problem::PermissionDenied));
     EXPECT_FALSE(details.ports.ok());
 }
+
+#endif
 
 }  // namespace
 }  // namespace portformance

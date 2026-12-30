@@ -18,6 +18,10 @@ if(MINGW)
   add_link_options(-static)
 endif()
 
+if(WIN32)
+  add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+endif()
+
 include(cmake/MinGWCertificates.cmake)
 include(FetchContent)
 
@@ -65,6 +69,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     src/platform/linux/linux_platform.cpp
     src/platform/linux/proc_net.cpp
     src/platform/linux/proc_pid.cpp)
+elseif(WIN32)
+  target_sources(portformance_lib PRIVATE src/platform/windows/windows_platform.cpp)
+  target_link_libraries(portformance_lib PRIVATE iphlpapi ws2_32)
 else()
   target_sources(portformance_lib PRIVATE src/platform/unsupported.cpp)
 endif()
