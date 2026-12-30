@@ -35,15 +35,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
   add_executable(port_helper integration/port_helper.cpp)
   portformance_warnings(port_helper)
 
-  add_executable(integration_tests integration/inspect_test.cpp)
+  add_executable(integration_tests
+    integration/inspect_test.cpp
+    integration/kill_test.cpp
+    integration/stop_test.cpp)
   if(WIN32)
     target_link_libraries(port_helper PRIVATE ws2_32 advapi32)
     target_sources(integration_tests PRIVATE integration/helper_process_windows.cpp)
   else()
-    target_sources(integration_tests PRIVATE
-      integration/helper_process_posix.cpp
-      integration/kill_test.cpp
-      integration/stop_test.cpp)
+    target_sources(integration_tests PRIVATE integration/helper_process_posix.cpp)
   endif()
   target_include_directories(integration_tests PRIVATE .)
   add_dependencies(integration_tests port_helper portformance)

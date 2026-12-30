@@ -62,10 +62,13 @@ struct OpenedProcess {
 
 // While the handle is open, Windows does not give the PID to another process.
 OpenedProcess open_handle(Pid pid, DWORD access) {
-    UniqueHandle handle(OpenProcess(access, FALSE, pid));
+    // GetProcessId needs the right to query, whatever the handle is for.
+    UniqueHandle handle(OpenProcess(access | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
     if (!handle) return {nullptr, problem_from_error(GetLastError())};
     // Windows ignores the lowest two bits of a PID, so 9133 opens process 9132.
-    if (GetProcessId(handle.get()) != pid) return {nullptr, Problem::ProcessExited};
+    const DWORD actual = GetProcessId(handle.get());
+    if (actual == 0) return {nullptr, problem_from_error(GetLastError())};
+    if (actual != pid) return {nullptr, Problem::ProcessExited};
     return {std::move(handle)};
 }
 
@@ -274,17 +277,34 @@ void add_ipv6(std::vector<Socket>& sockets, Protocol protocol, const void* data)
 
 class WindowsProcess final : public ProcessHandle {
 public:
-    explicit WindowsProcess(UniqueHandle handle) : handle_(std::move(handle)) {}
+    WindowsProcess(Pid pid, UniqueHandle handle) : pid_(pid), handle_(std::move(handle)) {}
 
     Result<StartTime> start_time() override {
         if (has_exited(handle_.get())) return Problem::ProcessExited;
         return read_start_time(handle_.get());
     }
 
-    // Submilestone 3.2 adds stopping on Windows.
-    std::optional<Problem> stop(StopMethod) override { return Problem::Unavailable; }
+    std::optional<Problem> stop(StopMethod method) override {
+        if (method != StopMethod::Force) return Problem::Unavailable;
+
+        // The PID cannot be reused while handle_ is open, so this is the same
+        // process. Asking for this access only now lets start_time() work for
+        // processes that may be read but not stopped.
+        const auto process = open_handle(pid_, PROCESS_TERMINATE);
+        if (!process.handle) return process.problem;
+        if (TerminateProcess(process.handle.get(), 1)) return {};
+
+        // Windows also denies access when the process is already on its way out.
+        const DWORD error = GetLastError();
+        constexpr DWORD kExitGraceMs = 200;
+        if (WaitForSingleObject(handle_.get(), kExitGraceMs) == WAIT_OBJECT_0) {
+            return Problem::ProcessExited;
+        }
+        return problem_from_error(error);
+    }
 
 private:
+    Pid pid_;
     UniqueHandle handle_;
 };
 
@@ -361,6 +381,13 @@ public:
     bool is_system_process(const ProcessInfo& info) override {
         // 0 is the idle process and 4 is the kernel.
         if (info.pid == 0 || info.pid == 4) return true;
+
+        // Windows itself crashes when one of these is stopped.
+        const auto process = open_handle(info.pid, PROCESS_QUERY_LIMITED_INFORMATION);
+        BOOL critical = FALSE;
+        if (process.handle && IsProcessCritical(process.handle.get(), &critical) && critical) {
+            return true;
+        }
         if (!info.name) return false;
         constexpr std::string_view names[] = {
             "system",       "registry",     "secure system", "memory compression",
@@ -379,7 +406,7 @@ public:
         auto process = open_handle(pid, kReadAccess);
         if (!process.handle) return process.problem;
         return std::unique_ptr<ProcessHandle>(
-            std::make_unique<WindowsProcess>(std::move(process.handle)));
+            std::make_unique<WindowsProcess>(pid, std::move(process.handle)));
     }
 
 private:

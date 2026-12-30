@@ -23,15 +23,28 @@ protected:
     }
 };
 
-TEST_F(StopIntegration, PoliteStopFreesThePort) {
+TEST_F(StopIntegration, StopFreesThePort) {
     const HelperProcess helper({"tcp", "127.0.0.1", "0"});
     const auto target = plan(helper);
     ASSERT_EQ(target.ports().value().size(), 1u);
 
-    EXPECT_EQ(request_stop(*platform, target, StopMethod::Polite), StopRequest::Sent);
+    const auto method = target.force_only() ? StopMethod::Force : StopMethod::Polite;
+    EXPECT_EQ(request_stop(*platform, target, method), StopRequest::Sent);
     EXPECT_TRUE(wait_for_exit(*platform, target));
     EXPECT_THAT(ports_still_in_use(*platform, target).value(), IsEmpty());
 }
+
+#ifdef _WIN32
+
+TEST_F(StopIntegration, PoliteStopIsRejected) {
+    HelperProcess helper({"tcp", "127.0.0.1", "0"});
+    const auto target = plan(helper);
+    EXPECT_TRUE(target.force_only());
+    EXPECT_EQ(request_stop(*platform, target, StopMethod::Polite), StopRequest::NeedsForce);
+    EXPECT_TRUE(helper.is_running());
+}
+
+#else
 
 TEST_F(StopIntegration, ForceStopEndsAProcessThatIgnoresThePoliteOne) {
     const HelperProcess helper({"tcp", "127.0.0.1", "0", "--ignore-term"});
@@ -42,6 +55,8 @@ TEST_F(StopIntegration, ForceStopEndsAProcessThatIgnoresThePoliteOne) {
     EXPECT_EQ(request_stop(*platform, target, StopMethod::Force), StopRequest::Sent);
     EXPECT_TRUE(wait_for_exit(*platform, target));
 }
+
+#endif
 
 TEST_F(StopIntegration, RefusesItself) {
     EXPECT_EQ(std::get<StopRefusal>(prepare_stop(*platform, platform->own_pid())),

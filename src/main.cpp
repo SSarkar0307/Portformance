@@ -21,7 +21,11 @@ namespace {
 
 #ifdef _WIN32
 
-bool is_terminal(std::FILE* file) { return _isatty(_fileno(file)) != 0; }
+// _isatty() is also true for NUL, where nobody can answer.
+bool is_terminal(std::FILE* file) {
+    DWORD mode = 0;
+    return GetConsoleMode(reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(file))), &mode) != 0;
+}
 
 // Shows names and paths in any language, and puts the user's setting back.
 class Utf8Console {

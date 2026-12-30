@@ -3,9 +3,8 @@
 A local terminal tool that shows which process is using a port, explains what
 that process is, and stops it safely, on Windows, Linux and macOS.
 
-**Status:** in development. `ports`, `inspect` and `kill` work on Linux. `ports`
-and `inspect` also work on Windows, where `kill` cannot stop anything yet. macOS
-builds, but its commands are not available yet.
+**Status:** in development. `ports`, `inspect` and `kill` work on Linux and
+Windows. macOS builds, but its commands are not available yet.
 
 ## List ports
 
@@ -43,6 +42,10 @@ The process is asked to exit and has 5 seconds to do so. If it is still running,
 you are asked again before it is forced to stop. Scripts need `--force --yes`
 for a forced stop. When several processes share the port, you choose one, and a
 script has to name it with `--pid`.
+
+Windows has no general way to ask a program to exit, so every stop there is
+forced. Portformance says so before it asks, and scripts always need
+`--force --yes`.
 
 Portformance refuses to stop itself and core system processes, and cancels if
 the PID was taken over by another process in the meantime. Afterwards it checks
