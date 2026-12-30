@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "platform/command_line.hpp"
 #include "platform/linux/proc_net.hpp"
 #include "platform/linux/proc_pid.hpp"
 #include "platform/platform.hpp"
@@ -269,7 +270,7 @@ public:
 
         auto command_line = read_file(proc_path(pid, "cmdline"));
         if (command_line) {
-            command_line = linux_proc::join_command_line(command_line.value());
+            command_line = join_command_line(command_line.value());
         }
         const Pid parent = stat.value().parent_pid;
         ProcessInfo info{

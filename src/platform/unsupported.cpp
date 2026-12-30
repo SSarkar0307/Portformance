@@ -2,7 +2,7 @@
 
 namespace portformance {
 
-// Used on systems that do not have an implementation yet.
+// Used on systems other than Windows, Linux and macOS.
 std::unique_ptr<Platform> make_platform() { return nullptr; }
 
 }  // namespace portformance

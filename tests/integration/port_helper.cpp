@@ -13,9 +13,11 @@
 #include <io.h>
 #else
 #include <arpa/inet.h>
-#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #endif
 
 #include <csignal>
@@ -64,7 +66,12 @@ constexpr int kReusePort = SO_REUSEPORT;
 void start_sockets() {}
 
 void make_private() {
+#ifdef __linux__
     if (prctl(PR_SET_DUMPABLE, 0) != 0) fail("prctl");
+#else
+    // macOS only hides the processes of other users.
+    std::exit(2);
+#endif
 }
 
 bool read_byte(char& next) { return read(STDIN_FILENO, &next, 1) > 0; }

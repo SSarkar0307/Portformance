@@ -16,11 +16,15 @@
 #include "core/ports.hpp"
 #include "core/processes.hpp"
 #include "helper_process.hpp"
+#ifdef __APPLE__
+#include "without_privileges.hpp"
+#endif
 
 namespace portformance {
 namespace {
 
 using testing::HelperProcess;
+using testing::kSecondAddress;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 
@@ -73,11 +77,11 @@ TEST_F(Integration, ListsIpv6) {
 
 TEST_F(Integration, SeparatesTheSamePortAtDifferentAddresses) {
     const HelperProcess first({"tcp", "127.0.0.1", "0"});
-    const HelperProcess second({"tcp", "127.0.0.2", std::to_string(first.port())});
+    const HelperProcess second({"tcp", kSecondAddress, std::to_string(first.port())});
 
     EXPECT_THAT(entries_on(first.port(), Protocol::Tcp),
                 ElementsAre(entry(Protocol::Tcp, "127.0.0.1", first),
-                            entry(Protocol::Tcp, "127.0.0.2", second)));
+                            entry(Protocol::Tcp, kSecondAddress, second)));
 }
 
 TEST_F(Integration, InspectListsEveryProcessSharingAPort) {
@@ -162,8 +166,15 @@ TEST_F(Integration, MarksTheDetailsThatCannotBeRead) {
 #else
 
 TEST_F(Integration, KeepsAPortWhoseOwnerCannotBeRead) {
+#ifdef __APPLE__
+    if (geteuid() != 0) GTEST_SKIP() << "starting another user's process needs root";
+    const HelperProcess helper({"tcp", "127.0.0.1", "0"});
+    const testing::WithoutPrivileges nobody;
+    ASSERT_TRUE(nobody.ok());
+#else
     if (geteuid() == 0) GTEST_SKIP() << "root can read every process";
     const HelperProcess helper({"tcp", "127.0.0.1", "0", "--private"});
+#endif
 
     EXPECT_THAT(entries_on(helper.port(), Protocol::Tcp),
                 ElementsAre(PortEntry{Protocol::Tcp, "127.0.0.1", helper.port(),
@@ -177,9 +188,15 @@ TEST_F(Integration, KeepsAPortWhoseOwnerCannotBeRead) {
     // Its PID was given, so the fields that are public must still be shown.
     const auto details = inspect_process(*platform, helper.pid()).value();
     EXPECT_EQ(details.info.name, Result<std::string>(kHelperName));
+#ifdef __APPLE__
+    EXPECT_TRUE(details.info.executable.ok());
+    EXPECT_TRUE(details.info.start_time.ok());
+    EXPECT_EQ(details.info.command_line, Result<std::string>(Problem::PermissionDenied));
+#else
     EXPECT_EQ(details.info.executable, Result<std::string>(Problem::PermissionDenied));
+#endif
     EXPECT_EQ(details.info.working_directory, Result<std::string>(Problem::PermissionDenied));
-    EXPECT_FALSE(details.ports.ok());
+    EXPECT_EQ(details.ports, Result<std::vector<PortEntry>>(Problem::PermissionDenied));
 }
 
 #endif

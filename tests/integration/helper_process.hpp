@@ -42,4 +42,12 @@ private:
     bool reaped_ = false;
 };
 
+// Another address of this computer that works without any setup. macOS only has
+// 127.0.0.1, so this is the IPv6 one there.
+#ifdef __APPLE__
+constexpr const char* kSecondAddress = "::1";
+#else
+constexpr const char* kSecondAddress = "127.0.0.2";
+#endif
+
 }  // namespace portformance::testing

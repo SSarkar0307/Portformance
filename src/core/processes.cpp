@@ -19,9 +19,11 @@ Result<std::vector<PortEntry>> ports_of(const ProcessInfo& info,
         if (entry.pid == Result<Pid>(Problem::PermissionDenied)) some_denied = true;
     }
     // An unreadable process may own one of the unmatched ports, so "none" could
-    // be wrong.
-    const bool unreadable =
-        !info.executable && info.executable.problem() == Problem::PermissionDenied;
+    // be wrong. macOS shows the executable of every process, but not the rest.
+    const auto denied = [](const Result<std::string>& field) {
+        return !field && field.problem() == Problem::PermissionDenied;
+    };
+    const bool unreadable = denied(info.executable) || denied(info.working_directory);
     if (ports.empty() && some_denied && unreadable) return Problem::PermissionDenied;
     return ports;
 }

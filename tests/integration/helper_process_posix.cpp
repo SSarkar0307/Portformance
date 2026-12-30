@@ -8,6 +8,17 @@
 #include <stdexcept>
 
 namespace portformance::testing {
+namespace {
+
+// Close-on-exec keeps one helper from holding another's input open. macOS has
+// no pipe2() to do this in one step.
+bool open_pipe(int (&ends)[2]) {
+    if (pipe(ends) != 0) return false;
+    for (const int end : ends) fcntl(end, F_SETFD, FD_CLOEXEC);
+    return true;
+}
+
+}  // namespace
 
 HelperProcess::HelperProcess(std::vector<std::string> args) {
     args.insert(args.begin(), PORT_HELPER_PATH);
@@ -16,10 +27,9 @@ HelperProcess::HelperProcess(std::vector<std::string> args) {
     argv.push_back(nullptr);
     for (const auto& arg : args) command_line_ += (command_line_.empty() ? "" : " ") + arg;
 
-    // Close-on-exec keeps one helper from holding another's input open.
     int input[2], output[2];
-    if (pipe2(input, O_CLOEXEC) != 0) throw std::runtime_error("pipe failed");
-    if (pipe2(output, O_CLOEXEC) != 0) {
+    if (!open_pipe(input)) throw std::runtime_error("pipe failed");
+    if (!open_pipe(output)) {
         close(input[0]);
         close(input[1]);
         throw std::runtime_error("pipe failed");

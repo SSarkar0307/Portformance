@@ -24,12 +24,19 @@
 #include "cli/exit_code.hpp"
 #include "core/stop.hpp"
 #include "helper_process.hpp"
+#ifndef _WIN32
+#include "without_privileges.hpp"
+#endif
 
 namespace portformance {
 namespace {
 
 using testing::ActionInput;
 using testing::HelperProcess;
+using testing::kSecondAddress;
+#ifndef _WIN32
+using testing::WithoutPrivileges;
+#endif
 using ::testing::HasSubstr;
 
 using std::chrono::milliseconds;
@@ -134,7 +141,7 @@ TEST_F(KillIntegration, StubbornProcessIsForcedOnlyAfterASecondYes) {
 
 TEST_F(KillIntegration, SamePortAtAnotherAddressNeedsAChoice) {
     HelperProcess first({"tcp", "127.0.0.1", "0"});
-    HelperProcess second({"tcp", "127.0.0.2", port_of(first)});
+    HelperProcess second({"tcp", kSecondAddress, port_of(first)});
 
     EXPECT_EQ(script_stop({port_of(first)}), cli::kWrongUsage);
     EXPECT_TRUE(first.is_running());
@@ -175,6 +182,10 @@ TEST_F(KillIntegration, RefusesToStopItself) {
     EXPECT_EQ(script({"--pid", std::to_string(platform->own_pid()), "--yes", "--force"}), cli::kFailure);
     EXPECT_THAT(err.str(), HasSubstr("Refusing to stop"));
 }
+
+// macOS has no way to choose a PID, and only reuses one after giving out all the
+// others. The unit tests cover that case.
+#ifndef __APPLE__
 
 #ifdef _WIN32
 
@@ -257,24 +268,9 @@ TEST_F(KillIntegration, CancelsWhenThePidIsReusedWhileAsking) {
     EXPECT_TRUE(bystander->is_running());
 }
 
+#endif  // __APPLE__
+
 #ifndef _WIN32
-
-// Acts as the "nobody" user while it exists.
-class WithoutPrivileges {
-public:
-    WithoutPrivileges() : ok_(setresgid(65534, 65534, 0) == 0 && setresuid(65534, 65534, 0) == 0) {}
-    ~WithoutPrivileges() {
-        // Carrying on as the wrong user would make later tests meaningless.
-        if (setresuid(0, 0, 0) != 0 || setresgid(0, 0, 0) != 0) std::abort();
-    }
-    WithoutPrivileges(const WithoutPrivileges&) = delete;
-    WithoutPrivileges& operator=(const WithoutPrivileges&) = delete;
-
-    bool ok() const { return ok_; }
-
-private:
-    bool ok_;
-};
 
 TEST_F(KillIntegration, CannotStopAnotherUsersProcess) {
     if (geteuid() != 0) GTEST_SKIP() << "starting another user's process needs root";

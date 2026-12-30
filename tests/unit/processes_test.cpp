@@ -63,11 +63,16 @@ TEST_F(Inspect, ProcessWithoutPorts) {
 }
 
 TEST_F(Inspect, DoesNotClaimAnUnreadableProcessHasNoPorts) {
-    platform.processes.at(1).executable = Problem::PermissionDenied;
-    const auto result = inspect_process(platform, 1);
-    ASSERT_TRUE(result);
-    ASSERT_FALSE(result.value().ports.ok());
-    EXPECT_EQ(result.value().ports.problem(), Problem::PermissionDenied);
+    const auto original = platform.processes.at(1);
+    // Which fields are protected depends on the system.
+    for (const auto field : {&ProcessInfo::executable, &ProcessInfo::working_directory}) {
+        platform.processes.at(1) = original;
+        platform.processes.at(1).*field = Problem::PermissionDenied;
+        const auto result = inspect_process(platform, 1);
+        ASSERT_TRUE(result);
+        ASSERT_FALSE(result.value().ports.ok());
+        EXPECT_EQ(result.value().ports.problem(), Problem::PermissionDenied);
+    }
 }
 
 TEST_F(Inspect, ProcessIsStillShownWhenPortsCannotBeListed) {

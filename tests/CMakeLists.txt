@@ -11,6 +11,7 @@ include(GoogleTest)
 
 add_executable(unit_tests
   unit/app_test.cpp
+  unit/command_line_test.cpp
   unit/inspect_command_test.cpp
   unit/kill_command_test.cpp
   unit/ports_command_test.cpp
@@ -23,15 +24,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     unit/linux_proc_pid_test.cpp)
 elseif(WIN32)
   target_sources(unit_tests PRIVATE unit/windows_platform_test.cpp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+  target_sources(unit_tests PRIVATE unit/macos_parsing_test.cpp)
 endif()
 target_include_directories(unit_tests PRIVATE . unit)
 target_link_libraries(unit_tests PRIVATE portformance_lib GTest::gmock_main nlohmann_json::nlohmann_json)
 portformance_warnings(unit_tests)
 gtest_discover_tests(unit_tests DISCOVERY_TIMEOUT 60)
 
-# These run against the real operating system, so each system joins the list
-# when it gains an implementation.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
+# These run against the real operating system.
+if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin|Windows)$")
   add_executable(port_helper integration/port_helper.cpp)
   portformance_warnings(port_helper)
 

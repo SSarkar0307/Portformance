@@ -3,8 +3,8 @@
 A local terminal tool that shows which process is using a port, explains what
 that process is, and stops it safely, on Windows, Linux and macOS.
 
-**Status:** in development. `ports`, `inspect` and `kill` work on Linux and
-Windows. macOS builds, but its commands are not available yet.
+**Status:** in development. `ports`, `inspect` and `kill` work on Windows, Linux
+and macOS.
 
 ## List ports
 
@@ -16,7 +16,8 @@ portformance ports --protocol tcp --json
 ```
 
 `--pid` filters by process ID, and filters can be combined. A port whose owner
-cannot be read stays in the list, with the reason in place of the name.
+cannot be read stays in the list, with the reason in place of the name. On Linux
+and macOS, run it with `sudo` to see the owners of other users' ports.
 
 ## Inspect a process
 

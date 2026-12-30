@@ -63,7 +63,8 @@ add_library(portformance_lib STATIC
   src/core/ports.cpp
   src/core/processes.cpp
   src/core/stop.cpp
-  src/core/types.cpp)
+  src/core/types.cpp
+  src/platform/command_line.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(portformance_lib PRIVATE
     src/platform/linux/linux_platform.cpp
@@ -72,6 +73,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 elseif(WIN32)
   target_sources(portformance_lib PRIVATE src/platform/windows/windows_platform.cpp)
   target_link_libraries(portformance_lib PRIVATE iphlpapi ws2_32)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+  target_sources(portformance_lib PRIVATE
+    src/platform/macos/macos_platform.cpp
+    src/platform/macos/parsing.cpp)
 else()
   target_sources(portformance_lib PRIVATE src/platform/unsupported.cpp)
 endif()
