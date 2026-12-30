@@ -56,6 +56,7 @@ add_library(portformance_lib STATIC
   src/cli/text.cpp
   src/core/ports.cpp
   src/core/processes.cpp
+  src/core/stop.cpp
   src/core/types.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(portformance_lib PRIVATE

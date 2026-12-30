@@ -14,7 +14,8 @@ add_executable(unit_tests
   unit/inspect_command_test.cpp
   unit/ports_command_test.cpp
   unit/ports_test.cpp
-  unit/processes_test.cpp)
+  unit/processes_test.cpp
+  unit/stop_test.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(unit_tests PRIVATE
     unit/linux_proc_net_test.cpp
@@ -33,7 +34,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
   add_executable(integration_tests
     integration/helper_process.cpp
-    integration/inspect_test.cpp)
+    integration/inspect_test.cpp
+    integration/stop_test.cpp)
   add_dependencies(integration_tests port_helper)
   target_compile_definitions(integration_tests PRIVATE
     PORT_HELPER_PATH="$<TARGET_FILE:port_helper>")

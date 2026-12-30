@@ -75,6 +75,13 @@ struct ProcessInfo {
     Result<StartTime> start_time;
 };
 
+enum class StopMethod {
+    // Asks the process to exit, which it can ignore.
+    Polite,
+    // Ends the process at once, so it cannot save its work.
+    Force,
+};
+
 // One line of the port list: a socket matched to one of its owners.
 struct PortEntry {
     Protocol protocol;

@@ -1,4 +1,6 @@
 #include <dirent.h>
+#include <signal.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -6,6 +8,7 @@
 #include <chrono>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -156,6 +159,41 @@ Result<SocketOwners> find_socket_owners() {
     return owners;
 }
 
+class LinuxProcess final : public ProcessHandle {
+public:
+    LinuxProcess(Pid pid, int pidfd) : pid_(pid), pidfd_(pidfd) {}
+    ~LinuxProcess() override {
+        if (pidfd_ >= 0) close(pidfd_);
+    }
+    LinuxProcess(const LinuxProcess&) = delete;
+    LinuxProcess& operator=(const LinuxProcess&) = delete;
+
+    Result<StartTime> start_time() override {
+        const auto stat = read_stat(pid_);
+        if (!stat) return stat.problem();
+        if (stat.value().exited) return Problem::ProcessExited;
+        return start_time_from_ticks(stat.value().start_ticks);
+    }
+
+    std::optional<Problem> stop(StopMethod method) override {
+        const int signal = method == StopMethod::Force ? SIGKILL : SIGTERM;
+#ifdef SYS_pidfd_send_signal
+        if (pidfd_ >= 0) {
+            if (syscall(SYS_pidfd_send_signal, pidfd_, signal, nullptr, 0) == 0) return {};
+            return problem_from_errno(errno);
+        }
+#endif
+        if (kill(static_cast<pid_t>(pid_), signal) == 0) return {};
+        return problem_from_errno(errno);
+    }
+
+private:
+    Pid pid_;
+    // Stays tied to one process. -1 before Linux 5.3, where the PID is used and
+    // a very small gap remains between the check and the stop.
+    int pidfd_;
+};
+
 class LinuxPlatform final : public Platform {
 public:
     Result<std::vector<Socket>> list_sockets() override {
@@ -250,6 +288,28 @@ public:
         if (!after) return after.problem();
         if (after.value().start_ticks != stat.value().start_ticks) return Problem::ProcessExited;
         return info;
+    }
+
+    Pid own_pid() override { return static_cast<Pid>(getpid()); }
+
+    bool is_system_process(const ProcessInfo& info) override {
+        return linux_proc::is_core_process(info);
+    }
+
+    bool can_stop_politely() override { return true; }
+
+    Result<std::unique_ptr<ProcessHandle>> open_process(Pid pid) override {
+        // kill() gives 0 and negative numbers a special meaning: they reach
+        // whole groups of processes.
+        if (pid == 0 || pid > static_cast<Pid>(std::numeric_limits<pid_t>::max())) {
+            return Problem::ProcessExited;
+        }
+        int pidfd = -1;
+#ifdef SYS_pidfd_open
+        pidfd = static_cast<int>(syscall(SYS_pidfd_open, static_cast<pid_t>(pid), 0));
+        if (pidfd < 0 && errno == ESRCH) return Problem::ProcessExited;
+#endif
+        return std::unique_ptr<ProcessHandle>(std::make_unique<LinuxProcess>(pid, pidfd));
     }
 };
 

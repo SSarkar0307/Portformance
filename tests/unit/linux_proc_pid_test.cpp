@@ -20,6 +20,39 @@ TEST(ProcStat, RejectsIncompleteContent) {
     EXPECT_FALSE(parse_stat("42 (node) S 7 42"));
 }
 
+Stat stat_with(const std::string& state, const std::string& threads) {
+    return parse_stat("9 (x) " + state + " 7 9 9 0 -1 0 1 2 3 4 5 6 7 8 20 0 " + threads +
+                      " 0 100 0 0\n")
+        .value();
+}
+
+TEST(ProcStat, KnowsWhenTheProcessHasExited) {
+    EXPECT_FALSE(stat_with("S", "1").exited);
+    EXPECT_TRUE(stat_with("Z", "1").exited);
+    // Only the first thread has ended.
+    EXPECT_FALSE(stat_with("Z", "3").exited);
+}
+
+ProcessInfo process(Pid pid, std::string name, Pid parent, Result<std::string> command) {
+    return {pid,    std::move(name),      Problem::Unavailable, std::move(command),
+            parent, Problem::Unavailable, Problem::Unavailable};
+}
+
+TEST(CoreProcess, ProtectsInitKernelThreadsAndServices) {
+    const std::string command = "x";
+    EXPECT_TRUE(is_core_process(process(1, "node", 0, command)));
+    EXPECT_TRUE(is_core_process(process(50, "kworker/0:1", 2, Problem::Unavailable)));
+    EXPECT_TRUE(is_core_process(process(50, "systemd-resolved", 1, command)));
+    EXPECT_TRUE(is_core_process(process(50, "systemd-resolve", 1, command)));
+}
+
+TEST(CoreProcess, AllowsOrdinaryProcesses) {
+    const std::string command = "x";
+    EXPECT_FALSE(is_core_process(process(50, "node", 1, command)));
+    EXPECT_FALSE(is_core_process(process(2, "node", 1, command)));
+    EXPECT_FALSE(is_core_process(process(50, "systemd-socket-activate", 1, command)));
+}
+
 TEST(CommandLine, QuotesOnlyWhenNeeded) {
     EXPECT_EQ(join_command_line("node\0server.js\0--name\0my app\0"sv),
               "node server.js --name 'my app'");

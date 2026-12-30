@@ -2,12 +2,14 @@
 // That happens when the test ends for any reason, so no helper is left behind.
 //
 // Usage: port_helper tcp|udp ADDRESS PORT [--reuse-port] [--private]
+//                                    [--ignore-term]
 
 #include <arpa/inet.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -40,6 +42,8 @@ int main(int argc, char** argv) {
             // Hides this process from others of the same user, like a process
             // that belongs to somebody else.
             if (prctl(PR_SET_DUMPABLE, 0) != 0) fail("prctl");
+        } else if (option == "--ignore-term") {
+            if (std::signal(SIGTERM, SIG_IGN) == SIG_ERR) fail("signal");
         } else {
             return 2;
         }
