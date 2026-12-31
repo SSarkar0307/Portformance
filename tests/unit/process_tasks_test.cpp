@@ -57,6 +57,9 @@ protected:
         });
     }
 
+    // Ends the other thread while everything that it uses still exists.
+    void TearDown() override { tasks.reset(); }
+
     void press(const Event& event) { dashboard->OnEvent(event); }
     void press(char key) { press(Event::Character(key)); }
 

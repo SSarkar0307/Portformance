@@ -4,6 +4,9 @@ project(portformance VERSION 0.1.0 LANGUAGES CXX)
 
 option(PORTFORMANCE_BUILD_TESTS "Build the tests" ON)
 option(PORTFORMANCE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+# Releases use this. It is off by default because some Linux systems do not
+# install the static C++ library.
+option(PORTFORMANCE_STATIC "Make a program that needs no other libraries" OFF)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -13,9 +16,13 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# MinGW programs otherwise need its runtime DLLs on PATH.
-if(MINGW)
+# MinGW programs otherwise need its runtime DLLs on PATH. macOS has the C++
+# library built in, and does not allow static programs.
+if(MINGW OR (PORTFORMANCE_STATIC AND CMAKE_SYSTEM_NAME STREQUAL "Linux"))
   add_link_options(-static)
+elseif(PORTFORMANCE_STATIC AND MSVC)
+  set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
 if(WIN32)
@@ -102,6 +109,8 @@ portformance_warnings(portformance_lib)
 add_executable(portformance src/main.cpp)
 target_link_libraries(portformance PRIVATE portformance_lib)
 portformance_warnings(portformance)
+
+include(cmake/Package.cmake)
 
 if(PORTFORMANCE_BUILD_TESTS)
   enable_testing()
