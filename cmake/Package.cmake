@@ -17,8 +17,7 @@ foreach(_library
 endforeach()
 
 install(TARGETS portformance RUNTIME DESTINATION .)
-install(FILES README.md "${_licenses}" DESTINATION .)
-install(FILES LICENSE DESTINATION . OPTIONAL)
+install(FILES LICENSE README.md "${_licenses}" DESTINATION .)
 
 string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _processor)
 if(CMAKE_OSX_ARCHITECTURES MATCHES ";")
