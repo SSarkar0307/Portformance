@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(portformance VERSION 0.1.0 LANGUAGES CXX)
+project(portformance VERSION 1.0.0 LANGUAGES CXX)
 
 option(PORTFORMANCE_BUILD_TESTS "Build the tests" ON)
 option(PORTFORMANCE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)

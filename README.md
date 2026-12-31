@@ -75,7 +75,7 @@ sudo mkdir -p /usr/local/bin
 sudo install portformance-1.0.0-macos-universal/portformance /usr/local/bin/
 ```
 
-This works on Intel and Apple chips, from macOS 13. The program is not signed, so
+This works on Intel and Apple chips, from macOS 13.3. The program is not signed, so
 macOS refuses to open it after a download with a browser. The `xattr` line allows
 it. If that line says `No such xattr`, it was not needed.
 
