@@ -4,8 +4,7 @@ A local terminal tool that shows which process is using a port, explains what
 that process is, and stops it safely, on Windows, Linux and macOS.
 
 **Status:** in development. `ports`, `inspect` and `kill` work on Windows, Linux
-and macOS. The dashboard shows and searches ports. Inspecting and stopping from it
-come next.
+and macOS, and so does the live dashboard.
 
 ## Dashboard
 
@@ -16,6 +15,10 @@ portformance
 Shows every port in use and refreshes every 2 seconds, with the same process
 kept selected. Use the arrow keys, Page Up, Page Down, Home and End to move,
 `/` to search in every column, `Esc` to clear the search, and `Q` or Ctrl+C to quit.
+
+`Enter` shows the details of the selected process, and `K` stops it. Stopping has
+the same warnings, questions and checks as `kill`: only `Y` stops anything, and a
+process that does not exit within 5 seconds is forced only after a second `Y`.
 
 ## List ports
 

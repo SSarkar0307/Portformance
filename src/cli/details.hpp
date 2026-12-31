@@ -3,6 +3,7 @@
 #include <array>
 #include <iosfwd>
 #include <string>
+#include <string_view>
 
 #include "core/processes.hpp"
 #include "core/types.hpp"
@@ -22,6 +23,16 @@ PortColumns port_columns(const PortEntry& entry);
 
 // The value, or the reason it is missing.
 std::string show(const Result<std::string>& field);
+
+// Whether higher permissions may show more.
+bool has_denied_field(const ProcessDetails& details);
+inline constexpr std::string_view kMissingDetailsHint =
+    "Some details could not be read. Running with higher permissions may show them.\n";
+inline constexpr std::string_view kUnknownOwnerHint =
+    "Running with higher permissions may show the process.\n";
+
+// For a port whose process could not be identified.
+void print_unknown_owner(const PortEntry& entry, std::ostream& out);
 
 void print_details(const ProcessDetails& details, std::ostream& out);
 

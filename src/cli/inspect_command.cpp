@@ -12,22 +12,9 @@
 namespace portformance::cli {
 namespace {
 
-bool is_denied(const Result<std::string>& field) {
-    return !field && field.problem() == Problem::PermissionDenied;
-}
-
-bool has_denied_field(const ProcessDetails& details) {
-    const auto& info = details.info;
-    return is_denied(info.name) || is_denied(info.executable) || is_denied(info.command_line) ||
-           is_denied(info.working_directory) ||
-           info.start_time == Result<StartTime>(Problem::PermissionDenied) ||
-           info.parent_pid == Result<Pid>(Problem::PermissionDenied) ||
-           (!details.ports && details.ports.problem() == Problem::PermissionDenied);
-}
-
 void print_permission_hint(std::ostream& out, std::ostream& err) {
     out.flush();
-    err << "\nSome details could not be read. Running with higher permissions may show them.\n";
+    err << '\n' << kMissingDetailsHint;
 }
 
 nlohmann::ordered_json details_to_json(const ProcessDetails& details) {
@@ -129,8 +116,7 @@ int run_inspect_port(Platform& platform, std::uint16_t port, bool json, std::ost
         for (const auto& entry : unknown_owners) {
             if (!first) out << '\n';
             first = false;
-            out << show_endpoint(entry) << " is in use, but its process is not known: "
-                << to_string(entry.pid.problem()) << '\n';
+            print_unknown_owner(entry, out);
         }
         if (hint) print_permission_hint(out, err);
     }

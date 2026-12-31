@@ -14,6 +14,7 @@
 #include "cli/exit_code.hpp"
 #include "core/ports.hpp"
 #include "tui/dashboard.hpp"
+#include "tui/process_tasks.hpp"
 
 namespace portformance::tui {
 namespace {
@@ -65,21 +66,34 @@ int run_dashboard(Platform& platform) {
     app.TrackMouse(false);
     // The dashboard quits on Ctrl+C like on Q. The library would abort instead.
     app.ForceHandleCtrlC(false);
-    const auto dashboard = std::make_shared<Dashboard>(app.ExitLoopClosure());
-
     // An error on the other thread would end the program without restoring the
     // terminal, so it is passed on to this one.
     std::exception_ptr error;
+    const auto fail = [&](std::exception_ptr caught) {
+        app.Post([&error, caught] { error = caught; });
+        app.Exit();
+    };
+
+    std::shared_ptr<Dashboard> dashboard;
+    const auto change = [&](ProcessTasks::Change apply) {
+        app.Post([&dashboard, apply = std::move(apply)] { apply(*dashboard); });
+        // Draws the screen again.
+        app.PostEvent(ftxui::Event::Custom);
+    };
     {
+        ProcessTasks tasks(platform, change, fail);
+        dashboard = std::make_shared<Dashboard>(DashboardActions{
+            app.ExitLoopClosure(),
+            [&](const PortEntry& entry) { tasks.inspect(entry); },
+            [&](const PortEntry& entry) { tasks.stop(entry); },
+            [&](bool yes) { tasks.answer(yes); },
+        });
         const Repeater refresh([&] {
             try {
                 auto ports = list_ports(platform);
-                app.Post([dashboard, ports = std::move(ports)] { dashboard->show(ports); });
-                // Draws the screen again.
-                app.PostEvent(ftxui::Event::Custom);
+                change([ports = std::move(ports)](Dashboard& shown) { shown.show(ports); });
             } catch (...) {
-                app.Post([&error, caught = std::current_exception()] { error = caught; });
-                app.Exit();
+                fail(std::current_exception());
             }
         });
         app.Loop(dashboard);

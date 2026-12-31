@@ -41,9 +41,14 @@ void remove_last_character(std::string& text) {
     }
 }
 
+bool is_letter(const Event& event, char lower) {
+    return event == Event::Character(lower) ||
+           event == Event::Character(static_cast<char>(lower - 'a' + 'A'));
+}
+
 }  // namespace
 
-Dashboard::Dashboard(std::function<void()> quit) : quit_(std::move(quit)) {}
+Dashboard::Dashboard(DashboardActions actions) : actions_(std::move(actions)) {}
 
 void Dashboard::show(Result<std::vector<PortEntry>> ports) {
     if (ports) {
@@ -53,6 +58,27 @@ void Dashboard::show(Result<std::vector<PortEntry>> ports) {
     } else {
         problem_ = ports.problem();
     }
+}
+
+void Dashboard::add_text(const std::string& text) {
+    if (panel_) panel_->text += text;
+}
+
+void Dashboard::ask(std::string question) {
+    if (!panel_) return;
+    panel_->question = std::move(question);
+    // The warnings are just above the question.
+    panel_->scroll.follow_end = true;
+}
+
+void Dashboard::finish() {
+    if (panel_) panel_->finished = true;
+}
+
+void Dashboard::open_panel(PortEntry entry, bool stopping) {
+    panel_ = Panel{std::move(entry), stopping, "", "", false, {}};
+    panel_->scroll.follow_end = stopping;
+    (stopping ? actions_.stop : actions_.inspect)(panel_->entry);
 }
 
 Element Dashboard::render_ports() {
@@ -94,13 +120,16 @@ Element Dashboard::OnRender() {
         }
     }
 
-    Elements screen{
+    return vbox({
         hbox({text("PORTFORMANCE") | bold, text("  " + count) | dim, filler(),
               text("live, every 2s") | dim}),
         text(""),
-        render_ports() | yflex,
-        text(""),
-    };
+        (panel_ ? render_panel() : render_list()) | yflex,
+    });
+}
+
+Element Dashboard::render_list() {
+    Elements screen{render_ports() | yflex, text("")};
     if (problem_) {
         screen.push_back(text("Could not refresh the ports: " + std::string(to_string(*problem_))) |
                          color(Color::Red));
@@ -109,11 +138,69 @@ Element Dashboard::OnRender() {
         screen.push_back(hbox({text("Search: "), text(cli::printable(ports_.search())) | bold,
                                text(searching_ ? " " : "") | inverted}));
     }
-    std::string keys = "↑↓ Move   / Search   Q Quit";
+    std::string keys = "Enter Inspect   K Stop   / Search   Q Quit";
     if (searching_) keys = "↑↓ Move   Enter Done   Esc Clear";
-    else if (!ports_.search().empty()) keys = "↑↓ Move   / Search   Esc Clear search   Q Quit";
+    else if (!ports_.search().empty()) {
+        keys = "Enter Inspect   K Stop   / Search   Esc Clear search   Q Quit";
+    }
     screen.push_back(text(keys) | dim);
     return vbox(std::move(screen));
+}
+
+Element Dashboard::render_panel() {
+    const bool asking = !panel_->question.empty();
+    std::string keys = "Please wait...   Q Quit";
+    if (asking) keys = "Y Yes   N No   ↑↓ Scroll";
+    else if (panel_->finished) {
+        keys = panel_->stopping ? "Esc Back   ↑↓ Scroll   Q Quit"
+                                : "Esc Back   K Stop   ↑↓ Scroll   Q Quit";
+    }
+
+    Elements screen{
+        text((panel_->stopping ? "Stop " : "Inspect ") + cli::show_endpoint(panel_->entry)) | bold,
+        text(""),
+        text_view(panel_->text, panel_->scroll) | yflex,
+        text(""),
+    };
+    if (asking) screen.push_back(paragraph(panel_->question + " [y/N]") | bold);
+    screen.push_back(text(keys) | dim);
+    return vbox(std::move(screen));
+}
+
+bool Dashboard::on_panel(const Event& event) {
+    auto& scroll = panel_->scroll;
+    int rows = 0;
+    if (event == Event::ArrowUp) rows = -1;
+    else if (event == Event::ArrowDown) rows = 1;
+    else if (event == Event::PageUp) rows = -scroll.page;
+    else if (event == Event::PageDown) rows = scroll.page;
+    if (rows != 0) {
+        scroll.follow_end = false;
+        // Drawing stops it at the ends.
+        scroll.top += rows;
+        return true;
+    }
+
+    if (!panel_->question.empty()) {
+        // As in the commands, only a yes stops anything.
+        const bool yes = is_letter(event, 'y');
+        if (!yes && !is_letter(event, 'n') && event != Event::Escape && event != Event::Return) {
+            return false;
+        }
+        panel_->question.clear();
+        scroll.follow_end = true;
+        actions_.answer(yes);
+        return true;
+    }
+    if (is_letter(event, 'q')) {
+        actions_.quit();
+        return true;
+    }
+    if (!panel_->finished) return false;
+    if (event == Event::Escape || event == Event::Return) panel_.reset();
+    else if (is_letter(event, 'k') && !panel_->stopping) open_panel(panel_->entry, true);
+    else return false;
+    return true;
 }
 
 bool Dashboard::on_move(const Event& event) {
@@ -146,9 +233,10 @@ bool Dashboard::on_search(const Event& event) {
 
 bool Dashboard::OnEvent(Event event) {
     if (event == Event::CtrlC) {
-        quit_();
+        actions_.quit();
         return true;
     }
+    if (panel_) return on_panel(event);
     if (on_move(event)) return true;
     if (event == Event::Escape) {
         searching_ = false;
@@ -157,8 +245,11 @@ bool Dashboard::OnEvent(Event event) {
     }
     if (searching_) return on_search(event);
 
+    const auto* selected = ports_.selected();
     if (event == Event::Character('/')) searching_ = true;
-    else if (event == Event::Character('q') || event == Event::Character('Q')) quit_();
+    else if (event == Event::Return && selected) open_panel(*selected, false);
+    else if (is_letter(event, 'k') && selected) open_panel(*selected, true);
+    else if (is_letter(event, 'q')) actions_.quit();
     else return false;
     return true;
 }

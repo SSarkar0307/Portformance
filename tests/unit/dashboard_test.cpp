@@ -12,13 +12,24 @@ namespace portformance::tui {
 namespace {
 
 using ftxui::Event;
+using ::testing::Contains;
+using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::StartsWith;
 
 class DashboardTest : public ::testing::Test {
 protected:
     int quits = 0;
-    Dashboard dashboard{[this] { ++quits; }};
+    std::vector<int> inspected, stopped;
+    std::vector<bool> answers;
+    Dashboard dashboard{{
+        [this] { ++quits; },
+        [this](const PortEntry& chosen) { inspected.push_back(chosen.port); },
+        [this](const PortEntry& chosen) { stopped.push_back(chosen.port); },
+        [this](bool yes) { answers.push_back(yes); },
+    }};
 
     static PortEntry entry(int port, std::string name) {
         return {Protocol::Tcp, "127.0.0.1", static_cast<std::uint16_t>(port),
@@ -164,6 +175,98 @@ TEST_F(DashboardTest, KeepsTheLastListWhenARefreshFails) {
 TEST_F(DashboardTest, NamesCannotControlTheTerminal) {
     dashboard.show(std::vector<PortEntry>{entry(4000, "a\x1b[2Jb")});
     EXPECT_THAT(screen(), HasSubstr("a?[2Jb"));
+}
+
+TEST_F(DashboardTest, EnterInspectsTheSelectedProcess) {
+    dashboard.OnEvent(Event::Return);
+    EXPECT_THAT(inspected, IsEmpty());
+
+    dashboard.show(std::vector<PortEntry>{entry(4000, "node"), entry(5000, "nginx")});
+    dashboard.OnEvent(Event::ArrowDown);
+    dashboard.OnEvent(Event::Return);
+    EXPECT_THAT(inspected, ElementsAre(5000));
+    EXPECT_THAT(screen(), HasSubstr("Inspect TCP 127.0.0.1:5000"));
+    EXPECT_THAT(screen(), HasSubstr("Please wait"));
+
+    dashboard.add_text("Name  nginx\n");
+    dashboard.finish();
+    EXPECT_THAT(screen(), HasSubstr("Name  nginx"));
+    EXPECT_THAT(screen(), Not(HasSubstr("node")));
+    dashboard.OnEvent(Event::Escape);
+    EXPECT_THAT(selected_line(), HasSubstr("5000"));
+}
+
+TEST_F(DashboardTest, StopsTheInspectedProcessEvenIfTheListChanges) {
+    dashboard.show(std::vector<PortEntry>{entry(4000, "node"), entry(5000, "nginx")});
+    dashboard.OnEvent(Event::Return);
+    dashboard.finish();
+    dashboard.show(std::vector<PortEntry>{entry(5000, "nginx")});
+    type("k");
+    EXPECT_THAT(stopped, ElementsAre(4000));
+}
+
+TEST_F(DashboardTest, OnlyYAnswersYes) {
+    dashboard.show(std::vector<PortEntry>{entry(4000, "node")});
+    type("K");
+    EXPECT_THAT(stopped, ElementsAre(4000));
+    // Nothing was asked yet, so these must not count.
+    type("yk");
+    dashboard.OnEvent(Event::Return);
+    dashboard.OnEvent(Event::Escape);
+    EXPECT_THAT(answers, IsEmpty());
+
+    for (const auto& no : {Event::Character('n'), Event::Escape, Event::Return}) {
+        dashboard.ask("Stop it?");
+        EXPECT_THAT(screen(), HasSubstr("Stop it? [y/N]"));
+        type("xq ");
+        dashboard.OnEvent(no);
+        EXPECT_THAT(screen(), Not(HasSubstr("Stop it?")));
+    }
+    EXPECT_THAT(answers, ElementsAre(false, false, false));
+    EXPECT_EQ(quits, 0);
+
+    dashboard.ask("Stop it?");
+    type("yy");
+    EXPECT_THAT(answers, ElementsAre(false, false, false, true));
+    EXPECT_THAT(stopped, ElementsAre(4000));
+}
+
+TEST_F(DashboardTest, CtrlCQuitsWhileAsking) {
+    dashboard.show(std::vector<PortEntry>{entry(4000, "node")});
+    type("k");
+    dashboard.ask("Stop it?");
+    dashboard.OnEvent(Event::CtrlC);
+    EXPECT_EQ(quits, 1);
+    EXPECT_THAT(answers, IsEmpty());
+}
+
+TEST_F(DashboardTest, LongDetailsWrapAndScrollButTheWarningAndQuestionStayVisible) {
+    dashboard.show(std::vector<PortEntry>{entry(4000, "node")});
+    type("k");
+    dashboard.add_text("FIRST\n" + std::string(2000, 'x') + "LAST\nWarning: Docker\n");
+    dashboard.ask("Stop it?");
+    EXPECT_THAT(screen(), HasSubstr("LAST"));
+    EXPECT_THAT(screen(), HasSubstr("Warning: Docker"));
+    EXPECT_THAT(screen(), HasSubstr("Stop it? [y/N]"));
+    for (int i = 0; i < 20; ++i) {
+        dashboard.OnEvent(Event::PageUp);
+        screen();
+    }
+    EXPECT_THAT(screen(), HasSubstr("FIRST"));
+    EXPECT_THAT(screen(), HasSubstr("Stop it? [y/N]"));
+    for (const int width : {1, 2, 3, 20}) {
+        for (const int height : {1, 4, 7}) screen(width, height);
+    }
+}
+
+TEST_F(DashboardTest, WrapsAtSpacesAndKeepsWideCharactersWhole) {
+    dashboard.show(std::vector<PortEntry>{entry(4000, "node")});
+    dashboard.OnEvent(Event::Return);
+    dashboard.add_text("one two three\n\xE4\xB8\xAD\xE4\xB8\xAD\xE4\xB8\xAD\xE4\xB8\xAD\n");
+    const auto rows = lines(9, 14);
+    EXPECT_THAT(rows, Contains(StartsWith("one two ")));
+    EXPECT_THAT(rows, Contains(StartsWith("three ")));
+    EXPECT_THAT(lines(7, 14), Contains(StartsWith("\xE4\xB8\xAD \xE4\xB8\xAD \xE4\xB8\xAD ")));
 }
 
 }  // namespace

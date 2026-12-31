@@ -18,6 +18,7 @@ add_executable(unit_tests
   unit/port_list_test.cpp
   unit/ports_command_test.cpp
   unit/ports_test.cpp
+  unit/process_tasks_test.cpp
   unit/processes_test.cpp
   unit/stop_test.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

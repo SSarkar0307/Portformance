@@ -12,6 +12,7 @@
 #include <cstring>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <memory>
 #include <optional>
 #include <string>
@@ -332,11 +333,14 @@ public:
             }
         }
         // Reading the whole list once is much faster than once for each name.
-        processes_ = list_processes();
+        auto processes = list_processes();
+        const std::lock_guard lock(mutex_);
+        processes_ = std::move(processes);
         return sockets;
     }
 
     Result<std::string> process_name(Pid pid) override {
+        const std::lock_guard lock(mutex_);
         auto found = processes_.find(pid);
         if (found == processes_.end()) {
             processes_ = list_processes();
@@ -427,6 +431,8 @@ private:
         return parent;
     }
 
+    // Protects processes_.
+    std::mutex mutex_;
     ProcessList processes_;
 };
 

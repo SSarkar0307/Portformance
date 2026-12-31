@@ -25,7 +25,8 @@ public:
 };
 
 // The only way the core talks to the operating system. Each supported system
-// has one implementation, and the unit tests use a fake one.
+// has one implementation, and the unit tests use a fake one. The dashboard calls
+// it from two threads at once, so the implementations must allow that.
 class Platform {
 public:
     virtual ~Platform() = default;

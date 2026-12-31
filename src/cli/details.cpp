@@ -26,6 +26,10 @@ std::string show_ports(const Result<std::vector<PortEntry>>& ports) {
     return text;
 }
 
+bool is_denied(const Result<std::string>& field) {
+    return !field && field.problem() == Problem::PermissionDenied;
+}
+
 }  // namespace
 
 std::string format_time(const StartTime& start, bool utc) {
@@ -57,6 +61,20 @@ PortColumns port_columns(const PortEntry& entry) {
     return {std::to_string(entry.port), std::string(to_string(entry.protocol)),
             entry.pid ? std::to_string(entry.pid.value()) : "-", show(entry.process_name),
             entry.address};
+}
+
+bool has_denied_field(const ProcessDetails& details) {
+    const auto& info = details.info;
+    return is_denied(info.name) || is_denied(info.executable) || is_denied(info.command_line) ||
+           is_denied(info.working_directory) ||
+           info.start_time == Result<StartTime>(Problem::PermissionDenied) ||
+           info.parent_pid == Result<Pid>(Problem::PermissionDenied) ||
+           (!details.ports && details.ports.problem() == Problem::PermissionDenied);
+}
+
+void print_unknown_owner(const PortEntry& entry, std::ostream& out) {
+    out << show_endpoint(entry) << " is in use, but its process is not known: "
+        << to_string(entry.pid.problem()) << '\n';
 }
 
 void print_details(const ProcessDetails& details, std::ostream& out) {

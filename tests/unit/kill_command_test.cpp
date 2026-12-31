@@ -6,6 +6,7 @@
 #include "action_input.hpp"
 #include "cli/app.hpp"
 #include "cli/exit_code.hpp"
+#include "cli/stop_process.hpp"
 #include "fake_platform.hpp"
 
 namespace portformance::cli {
@@ -177,6 +178,13 @@ TEST_F(KillCommandTest, CancelsWhenThePidIsReusedWhileAsking) {
     std::istream input(&buffer);
     EXPECT_EQ(run({"kill", "4000"}, &platform, out, err, {&input, sleep}), kFailure);
     EXPECT_THAT(err.str(), HasSubstr("now belongs to another process"));
+    EXPECT_THAT(platform.stops, IsEmpty());
+}
+
+TEST_F(KillCommandTest, DoesNotStopAProcessThatNoLongerUsesThePort) {
+    const StopDialog dialog{out, err, [](const std::string&) { return true; }, sleep};
+    EXPECT_EQ(stop_process(platform, {20, 4000}, dialog), kFailure);
+    EXPECT_THAT(err.str(), HasSubstr("PID 20 (nginx) no longer uses port 4000"));
     EXPECT_THAT(platform.stops, IsEmpty());
 }
 

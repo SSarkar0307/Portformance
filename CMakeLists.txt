@@ -65,6 +65,7 @@ add_library(portformance_lib STATIC
   src/cli/json.cpp
   src/cli/kill_command.cpp
   src/cli/ports_command.cpp
+  src/cli/stop_process.cpp
   src/cli/text.cpp
   src/core/ports.cpp
   src/core/processes.cpp
@@ -73,7 +74,9 @@ add_library(portformance_lib STATIC
   src/platform/command_line.cpp
   src/tui/dashboard.cpp
   src/tui/port_list.cpp
-  src/tui/run_dashboard.cpp)
+  src/tui/process_tasks.cpp
+  src/tui/run_dashboard.cpp
+  src/tui/text_view.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(portformance_lib PRIVATE
     src/platform/linux/linux_platform.cpp
