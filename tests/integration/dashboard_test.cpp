@@ -8,9 +8,11 @@
 #include <termios.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -29,7 +31,41 @@ const std::string kLeaveDashboard = "\x1b[?1049l";
 const std::string kShowCursor = "\x1b[?25h";
 const std::string kWrapLines = "\x1b[?7h";
 
-// A terminal with one program in it.
+// The program that the shell below waits for.
+volatile pid_t shell_child = 0;
+
+// Starts the program in the terminal and stays, like the shell of a user. When
+// the first program of a terminal ends, macOS takes the terminal away from
+// everyone, and its settings could not be read any more.
+[[noreturn]] void run_shell(const char* path, const std::string& terminal, int report) {
+    setsid();
+    const int input = open(terminal.c_str(), O_RDWR);
+    ioctl(input, TIOCSCTTY, 0);
+    const pid_t child = fork();
+    if (child == 0) {
+        for (const int target : {0, 1, 2}) dup2(input, target);
+        if (input > 2) close(input);
+        // Programs in the background start with some of these ignored.
+        for (const int asked : {SIGINT, SIGTERM, SIGHUP, SIGQUIT}) signal(asked, SIG_DFL);
+        setenv("TERM", "xterm-256color", 1);
+        execl(path, path, static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    shell_child = child;
+    // Closing the window tells only the shell, which passes it on.
+    signal(SIGHUP, [](int) {
+        if (shell_child > 0) kill(shell_child, SIGHUP);
+    });
+    int status = -1;
+    if (write(report, &child, sizeof child) < 0) _exit(1);
+    while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+    }
+    shell_child = 0;
+    if (write(report, &status, sizeof status) < 0) _exit(1);
+    while (true) pause();
+}
+
+// A terminal with a shell that runs one program.
 class TerminalProgram {
 public:
     explicit TerminalProgram(const char* path) {
@@ -41,30 +77,30 @@ public:
         // Kept open, so that the settings can be read after the program ends.
         terminal_ = open(name.c_str(), O_RDWR | O_NOCTTY);
         resize(80, 24);
-        tcgetattr(terminal_, &before_);
+        before_ = settings();
 
-        pid_ = fork();
-        if (pid_ == 0) {
-            setsid();
-            const int input = open(name.c_str(), O_RDWR);
-            ioctl(input, TIOCSCTTY, 0);
-            for (const int target : {0, 1, 2}) dup2(input, target);
-            for (const int extra : {input, master_, terminal_}) {
-                if (extra > 2) close(extra);
-            }
-            // Programs in the background start with some of these ignored.
-            for (const int asked : {SIGINT, SIGTERM, SIGHUP, SIGQUIT}) signal(asked, SIG_DFL);
-            setenv("TERM", "xterm-256color", 1);
-            execl(path, path, static_cast<char*>(nullptr));
-            _exit(127);
+        int report[2];
+        if (pipe(report) != 0) throw std::runtime_error("pipe");
+        for (const int end : {report[0], report[1], master_, terminal_}) {
+            fcntl(end, F_SETFD, FD_CLOEXEC);
+        }
+        shell_ = fork();
+        if (shell_ == 0) {
+            for (const int extra : {report[0], master_, terminal_}) close(extra);
+            run_shell(path, name, report[1]);
+        }
+        close(report[1]);
+        report_ = report[0];
+        if (read(report_, &pid_, sizeof pid_) != sizeof pid_ || pid_ <= 0) {
+            throw std::runtime_error("the program did not start");
         }
     }
     ~TerminalProgram() {
-        if (!ended_) {
-            kill(pid_, SIGKILL);
-            waitpid(pid_, nullptr, 0);
-        }
+        if (!ended_) kill(pid_, SIGKILL);
         hang_up();
+        kill(shell_, SIGKILL);
+        waitpid(shell_, nullptr, 0);
+        close(report_);
     }
     TerminalProgram(const TerminalProgram&) = delete;
     TerminalProgram& operator=(const TerminalProgram&) = delete;
@@ -88,20 +124,31 @@ public:
         return wait([&] { return output_.find(text, start) != std::string::npos; });
     }
 
-    // The status from waitpid(), or -1 when the program does not end.
+    // The status as from waitpid(), or -1 when the program does not end.
     int wait_for_end() {
         int status = -1;
-        ended_ = wait([&] { return waitpid(pid_, &status, WNOHANG) == pid_; });
+        ended_ = wait([&] {
+            pollfd ready{report_, POLLIN, 0};
+            return poll(&ready, 1, 0) > 0 && read(report_, &status, sizeof status) == sizeof status;
+        });
         read_output(0);
         return ended_ ? status : -1;
     }
 
-    bool settings_are_restored() const {
+    // As text, so that a failed test shows what is different.
+    std::string settings() const {
         termios now{};
-        tcgetattr(terminal_, &now);
-        return now.c_iflag == before_.c_iflag && now.c_oflag == before_.c_oflag &&
-               now.c_cflag == before_.c_cflag && now.c_lflag == before_.c_lflag;
+        if (tcgetattr(terminal_, &now) != 0) {
+            throw std::runtime_error("the settings of the terminal cannot be read");
+        }
+        // macOS sets this until the next program reads from the terminal.
+        now.c_lflag &= ~static_cast<tcflag_t>(PENDIN);
+        std::ostringstream text;
+        text << std::hex << "input " << now.c_iflag << ", output " << now.c_oflag << ", control "
+             << now.c_cflag << ", local " << now.c_lflag;
+        return text.str();
     }
+    const std::string& settings_before() const { return before_; }
 
     // As when the user closes the window.
     void hang_up() {
@@ -138,14 +185,16 @@ private:
 
     int master_ = -1;
     int terminal_ = -1;
+    int report_ = -1;
+    pid_t shell_ = -1;
     pid_t pid_ = -1;
     bool ended_ = false;
-    termios before_{};
+    std::string before_;
     std::string output_;
 };
 
 void expect_restored(const TerminalProgram& program) {
-    EXPECT_TRUE(program.settings_are_restored());
+    EXPECT_EQ(program.settings(), program.settings_before());
     for (const auto& code : {kLeaveDashboard, kShowCursor, kWrapLines}) {
         EXPECT_THAT(program.output(), HasSubstr(code));
     }
@@ -155,7 +204,7 @@ TEST(DashboardIntegration, QuitsAndRestoresTheTerminal) {
     for (const char* key : {"q", "\x03"}) {
         TerminalProgram program(PORTFORMANCE_PATH);
         ASSERT_TRUE(program.shows("Quit"));
-        EXPECT_FALSE(program.settings_are_restored());
+        EXPECT_NE(program.settings(), program.settings_before());
         EXPECT_THAT(program.output(), Not(HasSubstr(kLeaveDashboard)));
         program.press(key);
         const int status = program.wait_for_end();

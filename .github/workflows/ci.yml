@@ -31,13 +31,15 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           -DPORTFORMANCE_WARNINGS_AS_ERRORS=ON -DPORTFORMANCE_STATIC=ON
       - name: Build
+        id: build
         # Without a number, `make` starts every compiler at once.
         run: cmake --build build --config Release --parallel 4 2>&1 | tee build/build.log
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
       # Some cases need another user's process or a chosen PID.
       - name: Integration tests as root
-        if: runner.os != 'Windows'
+        # Also after a failed test, so that one run shows every problem.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os != 'Windows' }}
         run: sudo ./build/tests/integration_tests
       # Shows them on the summary page, without opening the log.
       - name: List the problems
@@ -51,8 +53,11 @@ jobs:
           if [ -f "$failed" ]; then sed 's/^/::error::Failed test /' "$failed"; fi
 
       - name: Package
+        id: package
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cd build && cpack -C Release
       - name: Check the package
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: |
           cd build/packages
           mkdir unpacked
