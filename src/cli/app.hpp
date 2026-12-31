@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <iosfwd>
 #include <string>
 #include <vector>
@@ -13,6 +14,9 @@ struct Terminal {
     // Where to read answers from, or null when nobody is there to answer.
     std::istream* input = nullptr;
     Sleep sleep = real_sleep;
+    // Opens the dashboard and returns the exit code. Empty when there is no
+    // screen to show it on.
+    std::function<int(Platform&)> dashboard = {};
 };
 
 // Runs the program and returns its exit code. `args` excludes the program name.

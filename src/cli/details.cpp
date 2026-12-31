@@ -53,6 +53,12 @@ std::string show_endpoint(const PortEntry& entry) {
            (ipv6 ? "[" + entry.address + "]" : entry.address) + ":" + std::to_string(entry.port);
 }
 
+PortColumns port_columns(const PortEntry& entry) {
+    return {std::to_string(entry.port), std::string(to_string(entry.protocol)),
+            entry.pid ? std::to_string(entry.pid.value()) : "-", show(entry.process_name),
+            entry.address};
+}
+
 void print_details(const ProcessDetails& details, std::ostream& out) {
     const auto& info = details.info;
     out << "Name               " << show(info.name) << '\n'

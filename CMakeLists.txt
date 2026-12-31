@@ -35,7 +35,13 @@ FetchContent_Declare(nlohmann_json
   URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
   DOWNLOAD_EXTRACT_TIMESTAMP OFF
   SYSTEM)
-FetchContent_MakeAvailable(CLI11 nlohmann_json)
+set(FTXUI_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(ftxui
+  URL https://github.com/ArthurSonzogni/FTXUI/archive/refs/tags/v7.0.3.tar.gz
+  URL_HASH SHA256=e7c62ffe19009759821b4f0f8df7f2a6fb83784c3a9f1477d81f56d3ee723c88
+  DOWNLOAD_EXTRACT_TIMESTAMP OFF
+  SYSTEM)
+FetchContent_MakeAvailable(CLI11 nlohmann_json ftxui)
 
 function(portformance_warnings target)
   if(MSVC)
@@ -64,7 +70,10 @@ add_library(portformance_lib STATIC
   src/core/processes.cpp
   src/core/stop.cpp
   src/core/types.cpp
-  src/platform/command_line.cpp)
+  src/platform/command_line.cpp
+  src/tui/dashboard.cpp
+  src/tui/port_list.cpp
+  src/tui/run_dashboard.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(portformance_lib PRIVATE
     src/platform/linux/linux_platform.cpp
@@ -81,7 +90,8 @@ else()
   target_sources(portformance_lib PRIVATE src/platform/unsupported.cpp)
 endif()
 target_include_directories(portformance_lib PUBLIC src)
-target_link_libraries(portformance_lib PRIVATE CLI11::CLI11 nlohmann_json::nlohmann_json)
+target_link_libraries(portformance_lib PRIVATE
+  CLI11::CLI11 nlohmann_json::nlohmann_json ftxui::component)
 target_compile_definitions(portformance_lib PRIVATE
   PORTFORMANCE_VERSION="${PROJECT_VERSION}")
 portformance_warnings(portformance_lib)

@@ -21,6 +21,7 @@ int run(std::vector<std::string> args, Platform* platform, std::ostream& out, st
                  "portformance"};
     app.set_version_flag("--version", "portformance " PORTFORMANCE_VERSION);
     app.require_subcommand(0, 1);
+    app.footer("Without a command, opens the live dashboard.");
 
     PortFilter filter;
     bool json = false;
@@ -63,13 +64,15 @@ int run(std::vector<std::string> args, Platform* platform, std::ostream& out, st
         return app.exit(error, out, err) == 0 ? kSuccess : kWrongUsage;
     }
 
-    if (app.get_subcommands().empty()) {
-        out << app.help();
-        return kSuccess;
-    }
     if (!platform) {
         err << "portformance: this operating system is not supported yet\n";
         return kFailure;
+    }
+    if (app.get_subcommands().empty()) {
+        if (terminal.dashboard) return terminal.dashboard(*platform);
+        err << "portformance: the dashboard needs a terminal. Use 'portformance ports' in "
+               "scripts, or see --help.\n";
+        return kWrongUsage;
     }
     if (kill->parsed()) return run_kill(*platform, kill_options, terminal, out, err);
     if (inspect->parsed()) {

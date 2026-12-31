@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "cli/details.hpp"
 #include "cli/exit_code.hpp"
 #include "cli/json.hpp"
 #include "cli/text.hpp"
@@ -15,15 +16,8 @@ namespace portformance::cli {
 namespace {
 
 void print_table(const std::vector<PortEntry>& entries, std::ostream& out) {
-    using Row = std::array<std::string, 5>;
-    std::vector<Row> rows{{"PORT", "PROTO", "PID", "PROCESS", "ADDRESS"}};
-    for (const auto& entry : entries) {
-        rows.push_back({std::to_string(entry.port), std::string(to_string(entry.protocol)),
-                        entry.pid ? std::to_string(entry.pid.value()) : "-",
-                        entry.process_name ? printable(entry.process_name.value())
-                                           : std::string(to_string(entry.process_name.problem())),
-                        entry.address});
-    }
+    std::vector<PortColumns> rows{kPortTitles};
+    for (const auto& entry : entries) rows.push_back(port_columns(entry));
 
     std::array<std::size_t, 5> widths{};
     for (const auto& row : rows) {

@@ -12,8 +12,10 @@ include(GoogleTest)
 add_executable(unit_tests
   unit/app_test.cpp
   unit/command_line_test.cpp
+  unit/dashboard_test.cpp
   unit/inspect_command_test.cpp
   unit/kill_command_test.cpp
+  unit/port_list_test.cpp
   unit/ports_command_test.cpp
   unit/ports_test.cpp
   unit/processes_test.cpp
@@ -28,7 +30,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
   target_sources(unit_tests PRIVATE unit/macos_parsing_test.cpp)
 endif()
 target_include_directories(unit_tests PRIVATE . unit)
-target_link_libraries(unit_tests PRIVATE portformance_lib GTest::gmock_main nlohmann_json::nlohmann_json)
+target_link_libraries(unit_tests PRIVATE
+  portformance_lib GTest::gmock_main nlohmann_json::nlohmann_json ftxui::component)
 portformance_warnings(unit_tests)
 gtest_discover_tests(unit_tests DISCOVERY_TIMEOUT 60)
 

@@ -10,12 +10,6 @@
 namespace portformance {
 namespace {
 
-bool contains_ignoring_case(std::string_view text, std::string_view part) {
-    return std::search(text.begin(), text.end(), part.begin(), part.end(),
-                       [](char a, char b) { return to_lower(a) == to_lower(b); }) != text.end() ||
-           part.empty();
-}
-
 // Unknown owners sort before known ones.
 auto sort_key(const PortEntry& entry) {
     return std::make_tuple(entry.port, entry.protocol, std::string_view(entry.address),

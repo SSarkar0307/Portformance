@@ -16,6 +16,7 @@
 #include "cli/app.hpp"
 #include "cli/exit_code.hpp"
 #include "platform/platform.hpp"
+#include "tui/run_dashboard.hpp"
 
 namespace {
 
@@ -27,18 +28,27 @@ bool is_terminal(std::FILE* file) {
     return GetConsoleMode(reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(file))), &mode) != 0;
 }
 
-// Shows names and paths in any language, and puts the user's setting back.
+// Shows names and paths in any language, and puts the user's settings back. That
+// includes the ones that the dashboard library changes and leaves behind.
 class Utf8Console {
 public:
-    Utf8Console() : original_(GetConsoleOutputCP()) { SetConsoleOutputCP(CP_UTF8); }
+    Utf8Console() {
+        has_mode_ = GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &output_mode_) != 0;
+        SetConsoleOutputCP(CP_UTF8);
+    }
     ~Utf8Console() {
-        if (original_ != 0) SetConsoleOutputCP(original_);
+        if (has_mode_) SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), output_mode_);
+        if (output_code_page_ != 0) SetConsoleOutputCP(output_code_page_);
+        if (input_code_page_ != 0) SetConsoleCP(input_code_page_);
     }
     Utf8Console(const Utf8Console&) = delete;
     Utf8Console& operator=(const Utf8Console&) = delete;
 
 private:
-    UINT original_;
+    UINT output_code_page_ = GetConsoleOutputCP();
+    UINT input_code_page_ = GetConsoleCP();
+    DWORD output_mode_ = 0;
+    bool has_mode_ = false;
 };
 
 // argv loses characters that are not in the system's own code page.
@@ -79,7 +89,10 @@ int main(int argc, char** argv) {
         const Utf8Console console;
         // Questions are only useful when the user can see and answer them.
         portformance::cli::Terminal terminal;
-        if (is_terminal(stdin) && is_terminal(stdout)) terminal.input = &std::cin;
+        if (is_terminal(stdin) && is_terminal(stdout)) {
+            terminal.input = &std::cin;
+            terminal.dashboard = portformance::tui::run_dashboard;
+        }
 
         const auto platform = portformance::make_platform();
         const int code = portformance::cli::run(arguments(argc, argv), platform.get(), std::cout,

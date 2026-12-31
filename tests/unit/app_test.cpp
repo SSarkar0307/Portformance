@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include "cli/exit_code.hpp"
+#include "fake_platform.hpp"
 
 namespace portformance::cli {
 namespace {
@@ -40,6 +41,27 @@ TEST(App, CommandOnAnUnsupportedSystemFails) {
     std::ostringstream out, err;
     EXPECT_EQ(run({"ports"}, nullptr, out, err), kFailure);
     EXPECT_THAT(err.str(), HasSubstr("not supported"));
+}
+
+TEST(App, OpensTheDashboardWithoutACommand) {
+    portformance::testing::FakePlatform platform;
+    std::ostringstream out, err;
+    Platform* shown = nullptr;
+    Terminal terminal;
+    terminal.dashboard = [&](Platform& given) {
+        shown = &given;
+        return 7;
+    };
+    EXPECT_EQ(run({}, &platform, out, err, terminal), 7);
+    EXPECT_EQ(shown, &platform);
+}
+
+TEST(App, DashboardNeedsATerminal) {
+    portformance::testing::FakePlatform platform;
+    std::ostringstream out, err;
+    EXPECT_EQ(run({}, &platform, out, err), kWrongUsage);
+    EXPECT_THAT(out.str(), IsEmpty());
+    EXPECT_THAT(err.str(), HasSubstr("needs a terminal"));
 }
 
 }  // namespace
