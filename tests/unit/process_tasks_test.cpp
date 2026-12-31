@@ -50,7 +50,7 @@ protected:
             [this](const PortEntry& entry) { tasks->inspect(entry); },
             [this](const PortEntry& entry) { tasks->stop(entry); },
             [this](bool yes) { tasks->answer(yes); },
-        });
+        }, [] { return ftxui::Dimensions{100, 30}; });
         dashboard->show(std::vector<PortEntry>{
             {Protocol::Tcp, "127.0.0.1", 4000, Pid{10}, std::string("node")},
             {Protocol::Tcp, "0.0.0.0", 5000, Problem::PermissionDenied, Problem::PermissionDenied},

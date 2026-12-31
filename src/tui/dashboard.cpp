@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <numeric>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -20,13 +21,15 @@ using namespace ftxui;
 
 using Widths = std::array<int, std::tuple_size_v<cli::PortColumns>>;
 constexpr std::size_t kProcessColumn = 3;
+constexpr std::size_t kAddressColumn = 4;
+// Enough to recognize most programs and addresses.
+constexpr int kShortName = 7;
+constexpr int kShortAddress = 7;
 
 Element render_row(const cli::PortColumns& columns, const Widths& widths, bool selected) {
     Elements cells{text(selected ? "> " : "  ")};
     for (std::size_t i = 0; i < columns.size(); ++i) {
-        auto cell = text(columns[i]) | size(WIDTH, EQUAL, widths[i]);
-        // In a narrow window, long names give way first.
-        cells.push_back(i == kProcessColumn ? std::move(cell) | xflex_shrink : std::move(cell));
+        cells.push_back(text(columns[i]) | size(WIDTH, EQUAL, widths[i]));
         if (i + 1 < columns.size()) cells.push_back(text("  "));
     }
     return hbox(std::move(cells));
@@ -46,9 +49,30 @@ bool is_letter(const Event& event, char lower) {
            event == Event::Character(static_cast<char>(lower - 'a' + 'A'));
 }
 
+// Below this, a question and its warnings could not be read.
+constexpr int kMinWidth = 36;
+constexpr int kMinHeight = 8;
+constexpr int kLowHeight = 14;
+constexpr int kNarrowWidth = 50;
+
+// The keys that work now. They use more lines in a narrow window.
+Element render_keys(const std::vector<std::string>& keys) {
+    Elements items;
+    for (const auto& key : keys) items.push_back(text(key + "   "));
+    return hflow(std::move(items)) | dim;
+}
+
 }  // namespace
 
-Dashboard::Dashboard(DashboardActions actions) : actions_(std::move(actions)) {}
+Dashboard::Dashboard(DashboardActions actions, std::function<Dimensions()> size)
+    : actions_(std::move(actions)), size_(std::move(size)) {}
+
+bool Dashboard::window_too_small() const {
+    const auto size = size_();
+    return size.dimx < kMinWidth || size.dimy < kMinHeight;
+}
+
+bool Dashboard::window_is_low() const { return size_().dimy < kLowHeight; }
 
 void Dashboard::show(Result<std::vector<PortEntry>> ports) {
     if (ports) {
@@ -98,6 +122,24 @@ Element Dashboard::render_ports() {
         }
     }
 
+    // In a narrow window, long names give way first and then the address does.
+    // The rest of a row is the mark, the gaps and the scroll bar.
+    const int rest = 2 + 2 * static_cast<int>(widths.size() - 1) + 1;
+    const int missing = std::accumulate(widths.begin(), widths.end(), rest) - size_().dimx;
+    int& name = widths[kProcessColumn];
+    int& address = widths[kAddressColumn];
+    if (missing > 0) {
+        const int both = name + address - missing;
+        const int full_name = name;
+        name = std::max(std::min(full_name, kShortName), full_name - missing);
+        address = both - name;
+        // A few characters of an address say nothing, so the name gets them.
+        if (address < kShortAddress) {
+            address = 0;
+            name = std::clamp(both, 0, full_name);
+        }
+    }
+
     Elements lines;
     for (std::size_t i = 1; i < rows.size(); ++i) {
         const bool selected = i - 1 == ports_.selected_index();
@@ -112,6 +154,10 @@ Element Dashboard::render_ports() {
 }
 
 Element Dashboard::OnRender() {
+    if (window_too_small()) {
+        return vbox({paragraph("Make the window larger."), text("Q Quit") | dim});
+    }
+
     std::string count;
     if (loaded_) {
         count = std::to_string(ports_.total()) + (ports_.total() == 1 ? " port" : " ports");
@@ -120,16 +166,20 @@ Element Dashboard::OnRender() {
         }
     }
 
-    return vbox({
-        hbox({text("PORTFORMANCE") | bold, text("  " + count) | dim, filler(),
-              text("live, every 2s") | dim}),
-        text(""),
-        (panel_ ? render_panel() : render_list()) | yflex,
-    });
+    Elements screen;
+    if (!panel_ || !window_is_low()) {
+        const bool narrow = size_().dimx < kNarrowWidth;
+        screen.push_back(hbox({text("PORTFORMANCE") | bold, text("  " + count) | dim, filler(),
+                               text(narrow ? "" : "live, every 2s") | dim}));
+        if (!window_is_low()) screen.push_back(text(""));
+    }
+    screen.push_back((panel_ ? render_panel() : render_list()) | yflex);
+    return vbox(std::move(screen));
 }
 
 Element Dashboard::render_list() {
-    Elements screen{render_ports() | yflex, text("")};
+    Elements screen{render_ports() | yflex};
+    if (!window_is_low()) screen.push_back(text(""));
     if (problem_) {
         screen.push_back(text("Could not refresh the ports: " + std::string(to_string(*problem_))) |
                          color(Color::Red));
@@ -138,32 +188,30 @@ Element Dashboard::render_list() {
         screen.push_back(hbox({text("Search: "), text(cli::printable(ports_.search())) | bold,
                                text(searching_ ? " " : "") | inverted}));
     }
-    std::string keys = "Enter Inspect   K Stop   / Search   Q Quit";
-    if (searching_) keys = "↑↓ Move   Enter Done   Esc Clear";
-    else if (!ports_.search().empty()) {
-        keys = "Enter Inspect   K Stop   / Search   Esc Clear search   Q Quit";
-    }
-    screen.push_back(text(keys) | dim);
+    std::vector<std::string> keys{"Enter Inspect", "K Stop", "/ Search", "Q Quit"};
+    if (searching_) keys = {"↑↓ Move", "Enter Done", "Esc Clear"};
+    else if (!ports_.search().empty()) keys.insert(keys.end() - 1, "Esc Clear search");
+    screen.push_back(render_keys(keys));
     return vbox(std::move(screen));
 }
 
 Element Dashboard::render_panel() {
     const bool asking = !panel_->question.empty();
-    std::string keys = "Please wait...   Q Quit";
-    if (asking) keys = "Y Yes   N No   ↑↓ Scroll";
+    std::vector<std::string> keys{"Please wait...", "Q Quit"};
+    if (asking) keys = {"Y Yes", "N No", "↑↓ Scroll"};
     else if (panel_->finished) {
-        keys = panel_->stopping ? "Esc Back   ↑↓ Scroll   Q Quit"
-                                : "Esc Back   K Stop   ↑↓ Scroll   Q Quit";
+        keys = {"Esc Back", "↑↓ Scroll", "Q Quit"};
+        if (!panel_->stopping) keys.insert(keys.begin() + 1, "K Stop");
     }
 
     Elements screen{
         text((panel_->stopping ? "Stop " : "Inspect ") + cli::show_endpoint(panel_->entry)) | bold,
-        text(""),
-        text_view(panel_->text, panel_->scroll) | yflex,
-        text(""),
     };
+    if (!window_is_low()) screen.push_back(text(""));
+    screen.push_back(text_view(panel_->text, panel_->scroll) | yflex);
+    if (!window_is_low()) screen.push_back(text(""));
     if (asking) screen.push_back(paragraph(panel_->question + " [y/N]") | bold);
-    screen.push_back(text(keys) | dim);
+    screen.push_back(render_keys(keys));
     return vbox(std::move(screen));
 }
 
@@ -184,6 +232,8 @@ bool Dashboard::on_panel(const Event& event) {
     if (!panel_->question.empty()) {
         // As in the commands, only a yes stops anything.
         const bool yes = is_letter(event, 'y');
+        // The question is not on the screen.
+        if (yes && window_too_small()) return true;
         if (!yes && !is_letter(event, 'n') && event != Event::Escape && event != Event::Return) {
             return false;
         }

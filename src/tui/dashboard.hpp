@@ -8,6 +8,7 @@
 #include <ftxui/component/component_base.hpp>
 #include <ftxui/component/event.hpp>
 #include <ftxui/screen/box.hpp>
+#include <ftxui/screen/terminal.hpp>
 
 #include "core/types.hpp"
 #include "tui/port_list.hpp"
@@ -29,7 +30,9 @@ struct DashboardActions {
 // draws and reacts to keys. Somebody else does the work.
 class Dashboard final : public ftxui::ComponentBase {
 public:
-    explicit Dashboard(DashboardActions actions);
+    // `size` gives the size of the window that the next drawing is for.
+    explicit Dashboard(DashboardActions actions,
+                       std::function<ftxui::Dimensions()> size = ftxui::Terminal::Size);
 
     // Shows a new list. After a problem, the last list stays with a warning.
     void show(Result<std::vector<PortEntry>> ports);
@@ -58,11 +61,15 @@ private:
     bool on_panel(const ftxui::Event& event);
     bool on_move(const ftxui::Event& event);
     bool on_search(const ftxui::Event& event);
+    bool window_too_small() const;
+    // In a low window, the empty lines make room for the ports.
+    bool window_is_low() const;
     ftxui::Element render_ports();
     ftxui::Element render_list();
     ftxui::Element render_panel();
 
     DashboardActions actions_;
+    std::function<ftxui::Dimensions()> size_;
     PortList ports_;
     bool loaded_ = false;
     std::optional<Problem> problem_;

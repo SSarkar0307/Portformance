@@ -45,15 +45,22 @@ if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin|Windows)$")
     integration/inspect_test.cpp
     integration/kill_test.cpp
     integration/stop_test.cpp)
+  # A dashboard on a system where reading the ports fails with an exception.
+  add_executable(broken_dashboard integration/broken_dashboard.cpp)
+  target_link_libraries(broken_dashboard PRIVATE portformance_lib)
+  portformance_warnings(broken_dashboard)
   if(WIN32)
     target_link_libraries(port_helper PRIVATE ws2_32 advapi32)
     target_sources(integration_tests PRIVATE integration/helper_process_windows.cpp)
   else()
-    target_sources(integration_tests PRIVATE integration/helper_process_posix.cpp)
+    target_sources(integration_tests PRIVATE
+      integration/dashboard_test.cpp
+      integration/helper_process_posix.cpp)
   endif()
   target_include_directories(integration_tests PRIVATE .)
-  add_dependencies(integration_tests port_helper portformance)
+  add_dependencies(integration_tests broken_dashboard port_helper portformance)
   target_compile_definitions(integration_tests PRIVATE
+    BROKEN_DASHBOARD_PATH="$<TARGET_FILE:broken_dashboard>"
     PORT_HELPER_PATH="$<TARGET_FILE:port_helper>"
     PORTFORMANCE_PATH="$<TARGET_FILE:portformance>")
   target_link_libraries(integration_tests PRIVATE portformance_lib GTest::gmock_main)

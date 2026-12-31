@@ -1,6 +1,7 @@
 #include "tui/dashboard.hpp"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <ftxui/dom/node.hpp>
@@ -24,12 +25,13 @@ protected:
     int quits = 0;
     std::vector<int> inspected, stopped;
     std::vector<bool> answers;
+    ftxui::Dimensions size{80, 14};
     Dashboard dashboard{{
         [this] { ++quits; },
         [this](const PortEntry& chosen) { inspected.push_back(chosen.port); },
         [this](const PortEntry& chosen) { stopped.push_back(chosen.port); },
         [this](bool yes) { answers.push_back(yes); },
-    }};
+    }, [this] { return size; }};
 
     static PortEntry entry(int port, std::string name) {
         return {Protocol::Tcp, "127.0.0.1", static_cast<std::uint16_t>(port),
@@ -43,7 +45,8 @@ protected:
     }
 
     // The text on a screen of this size, one string for each line.
-    std::vector<std::string> lines(int width = 80, int height = 12) {
+    std::vector<std::string> lines(int width = 80, int height = 14) {
+        size = {width, height};
         auto screen = ftxui::Screen::Create(ftxui::Dimension::Fixed(width),
                                             ftxui::Dimension::Fixed(height));
         ftxui::Render(screen, dashboard.Render());
@@ -59,7 +62,7 @@ protected:
         return result;
     }
 
-    std::string screen(int width = 80, int height = 12) {
+    std::string screen(int width = 80, int height = 14) {
         std::string all;
         for (const auto& line : lines(width, height)) all += line + "\n";
         return all;
@@ -108,6 +111,8 @@ TEST_F(DashboardTest, NarrowWindowShortensTheNameFirst) {
     dashboard.show(std::vector<PortEntry>{entry(4000, "a-very-long-process-name-indeed")});
     EXPECT_THAT(screen(40), HasSubstr("127.0.0.1"));
     EXPECT_THAT(screen(40), HasSubstr("a-very"));
+    // The name never disappears.
+    EXPECT_THAT(screen(36), HasSubstr("a-very"));
 }
 
 TEST_F(DashboardTest, SurvivesATinyWindow) {
@@ -262,11 +267,68 @@ TEST_F(DashboardTest, LongDetailsWrapAndScrollButTheWarningAndQuestionStayVisibl
 TEST_F(DashboardTest, WrapsAtSpacesAndKeepsWideCharactersWhole) {
     dashboard.show(std::vector<PortEntry>{entry(4000, "node")});
     dashboard.OnEvent(Event::Return);
-    dashboard.add_text("one two three\n\xE4\xB8\xAD\xE4\xB8\xAD\xE4\xB8\xAD\xE4\xB8\xAD\n");
-    const auto rows = lines(9, 14);
-    EXPECT_THAT(rows, Contains(StartsWith("one two ")));
-    EXPECT_THAT(rows, Contains(StartsWith("three ")));
-    EXPECT_THAT(lines(7, 14), Contains(StartsWith("\xE4\xB8\xAD \xE4\xB8\xAD \xE4\xB8\xAD ")));
+    std::string text = "one two three " + std::string(22, 'x') + " four\n";
+    for (int i = 0; i < 21; ++i) text += "\xE4\xB8\xAD";
+    dashboard.add_text(text + "\n");
+    const auto rows = lines(37, 20);
+    EXPECT_THAT(rows, Contains(StartsWith("one two three " + std::string(22, 'x') + " ")));
+    EXPECT_THAT(rows, Contains(StartsWith("four ")));
+    // 37 columns hold 18 of these, and the rest go to the next line.
+    std::string wide;
+    for (int i = 0; i < 18; ++i) wide += "\xE4\xB8\xAD ";
+    EXPECT_THAT(rows, Contains(wide + " "));
+    EXPECT_THAT(rows, Contains(StartsWith("\xE4\xB8\xAD \xE4\xB8\xAD \xE4\xB8\xAD   ")));
+}
+
+TEST_F(DashboardTest, EveryKeyIsShownInANarrowWindow) {
+    show_many(50);
+    type("/p");
+    dashboard.OnEvent(Event::Return);
+    for (const int height : {8, 13, 24}) {
+        const auto all = screen(36, height);
+        for (const char* key : {"Enter Inspect", "K Stop", "/ Search", "Esc Clear", "Q Quit"}) {
+            EXPECT_THAT(all, HasSubstr(key)) << height;
+        }
+        EXPECT_THAT(all, HasSubstr("> 1000")) << height;
+        EXPECT_THAT(all, HasSubstr("50 of 50 ports")) << height;
+    }
+}
+
+TEST_F(DashboardTest, TheQuestionAndTheLastWarningFitInTheSmallestWindow) {
+    dashboard.show(std::vector<PortEntry>{entry(4000, "node")});
+    type("k");
+    dashboard.add_text("Name  node\nThis cannot save its work.\n");
+    dashboard.ask("Force PID 12345 (some-program.exe) to stop?");
+    const auto all = screen(36, 8);
+    EXPECT_THAT(all, HasSubstr("This cannot save its work."));
+    EXPECT_THAT(all, HasSubstr("Force PID 12345"));
+    EXPECT_THAT(all, HasSubstr("[y/N]"));
+    EXPECT_THAT(all, HasSubstr("Y Yes"));
+}
+
+TEST_F(DashboardTest, NothingCanBeConfirmedWhileTheWindowIsTooSmall) {
+    dashboard.show(std::vector<PortEntry>{entry(4000, "node")});
+    type("k");
+    dashboard.ask("Stop it?");
+    for (const auto& [width, height] : {std::pair{35, 24}, std::pair{80, 7}}) {
+        EXPECT_THAT(screen(width, height), HasSubstr("Make the window larger."));
+        type("y");
+        EXPECT_THAT(answers, IsEmpty());
+    }
+    EXPECT_THAT(screen(), HasSubstr("Stop it? [y/N]"));
+    type("y");
+    EXPECT_THAT(answers, ElementsAre(true));
+}
+
+TEST_F(DashboardTest, SelectionStaysOnScreenAfterResizing) {
+    show_many(50);
+    for (int i = 0; i < 40; ++i) dashboard.OnEvent(Event::ArrowDown);
+    for (const auto& [width, height] :
+         {std::pair{80, 40}, std::pair{36, 8}, std::pair{10, 3}, std::pair{200, 60}}) {
+        const bool readable = width >= 36;
+        EXPECT_THAT(screen(width, height), HasSubstr(readable ? "> 1040" : "Make"))
+            << width << "x" << height;
+    }
 }
 
 }  // namespace

@@ -20,6 +20,9 @@ kept selected. Use the arrow keys, Page Up, Page Down, Home and End to move,
 the same warnings, questions and checks as `kill`: only `Y` stops anything, and a
 process that does not exit within 5 seconds is forced only after a second `Y`.
 
+The dashboard adapts to the size of the window, down to 36 columns and 8 lines. It
+puts the terminal back to normal when it ends, also after an error.
+
 ## List ports
 
 ```sh

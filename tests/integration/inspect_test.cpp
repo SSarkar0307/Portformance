@@ -1,12 +1,15 @@
 #ifndef _WIN32
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
 #include <chrono>
+#include <exception>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <thread>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -197,6 +200,28 @@ TEST_F(Integration, KeepsAPortWhoseOwnerCannotBeRead) {
 #endif
     EXPECT_EQ(details.info.working_directory, Result<std::string>(Problem::PermissionDenied));
     EXPECT_EQ(details.ports, Result<std::vector<PortEntry>>(Problem::PermissionDenied));
+}
+
+#endif
+
+#ifndef _WIN32
+
+// The dashboard reads every process again and again, so sooner or later one ends
+// between opening and reading its files. That must not throw.
+TEST_F(Integration, SurvivesProcessesThatExitWhileTheyAreRead) {
+    for (int i = 0; i < 300; ++i) {
+        const pid_t child = fork();
+        if (child == 0) _exit(0);
+        const auto pid = static_cast<Pid>(child);
+        // Another thread removes the process while this one reads it.
+        std::thread reaper([child] { waitpid(child, nullptr, 0); });
+        try {
+            for (int j = 0; j < 100 && platform->process_info(pid); ++j) {}
+        } catch (const std::exception& error) {
+            ADD_FAILURE() << error.what();
+        }
+        reaper.join();
+    }
 }
 
 #endif

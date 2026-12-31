@@ -1,4 +1,5 @@
 #include <dirent.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -7,7 +8,6 @@
 #include <charconv>
 #include <chrono>
 #include <fstream>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -54,13 +54,20 @@ std::string proc_path(Pid pid, std::string_view file) {
     return "/proc/" + std::to_string(pid) + "/" + std::string(file);
 }
 
+// Not a file stream, because that throws when the process exits between opening
+// and reading.
 Result<std::string> read_file(const std::string& path) {
-    errno = 0;
-    std::ifstream file(path, std::ios::binary);
-    if (!file) return problem_from_errno(errno);
-    std::string content{std::istreambuf_iterator<char>(file), {}};
-    // Reading fails instead of opening when the process exits in between.
-    if (file.bad()) return problem_from_errno(errno);
+    const int file = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (file < 0) return problem_from_errno(errno);
+    std::string content;
+    char buffer[4096];
+    ssize_t count = 0;
+    while ((count = read(file, buffer, sizeof buffer)) > 0) {
+        content.append(buffer, static_cast<std::size_t>(count));
+    }
+    const int error = errno;
+    close(file);
+    if (count < 0) return problem_from_errno(error);
     return content;
 }
 
